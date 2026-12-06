@@ -1,0 +1,155 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --brand-primary: 11 11 13;
+  --brand-primary-dark: 6 6 8;
+  --brand-primary-deep: 0 0 0;
+  --brand-primary-mid: 28 28 33;
+  --brand-primary-border: 46 46 52;
+  --brand-on-primary: 255 255 255;
+  --brand-on-primary-muted: 212 212 218;
+  --brand-accent: 250 204 21;
+  --brand-accent-soft: 254 240 138;
+  --brand-page-bg: 247 247 248;
+  --brand-card-bg: 255 255 255;
+}
+
+@layer base {
+  html,
+  body {
+    font-family: 'Thmanyah Sans', sans-serif;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: 'Thmanyah Serif Display', 'Thmanyah Sans', sans-serif;
+  }
+}
+
+@layer utilities {
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+}
+
+/* ================= Hero Logo Architectural Draw (No Glow, No Pulse) ================= */
+@keyframes slowArcTurn {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+.meem-swirl-slow {
+  transform-origin: 200px 112px;
+  animation: slowArcTurn 28s linear infinite;
+}
+
+.hero-draw-circle {
+  stroke-dasharray: 560;
+  stroke-dashoffset: 560;
+  animation: drawStroke 1.1s 0.1s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.hero-draw-arc {
+  stroke-dasharray: 220;
+  stroke-dashoffset: 220;
+  animation: drawStroke 0.9s 0.35s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.hero-draw-m {
+  stroke-dasharray: 240;
+  stroke-dashoffset: 240;
+  animation: drawStroke 0.9s 0.5s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.hero-draw-wordmark {
+  stroke-dasharray: 320;
+  stroke-dashoffset: 320;
+  animation: drawStroke 1s 0.7s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* ================= Splash Screen SVG Animations ================= */
+@keyframes drawStroke {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes splashFadeUp {
+  0% {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes splashProgress {
+  0% {
+    width: 0%;
+  }
+  100% {
+    width: 100%;
+  }
+}
+
+.splash-logo-glow {
+  filter: drop-shadow(0 0 22px rgba(250, 204, 21, 0.38));
+}
+
+.splash-draw-circle {
+  stroke-dasharray: 560;
+  stroke-dashoffset: 560;
+  animation: drawStroke 0.85s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.splash-draw-arc-1 {
+  stroke-dasharray: 220;
+  stroke-dashoffset: 220;
+  animation: drawStroke 0.7s 0.2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.splash-draw-arc-2 {
+  stroke-dasharray: 220;
+  stroke-dashoffset: 220;
+  animation: drawStroke 0.7s 0.3s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.splash-draw-arc-3 {
+  stroke-dasharray: 160;
+  stroke-dashoffset: 160;
+  animation: drawStroke 0.6s 0.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.splash-draw-m {
+  stroke-dasharray: 240;
+  stroke-dashoffset: 240;
+  animation: drawStroke 0.75s 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.splash-draw-wordmark {
+  stroke-dasharray: 320;
+  stroke-dashoffset: 320;
+  animation: drawStroke 0.9s 0.65s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.splash-fade-up {
+  opacity: 0;
+  animation: splashFadeUp 0.6s 0.85s ease-out forwards;
+}
+
+.splash-progress-bar {
+  animation: splashProgress 1.7s ease-in-out forwards;
+}

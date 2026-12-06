@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 220" fill="none">
+  <defs>
+    <linearGradient id="meemGoldIcon" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FDE047" />
+      <stop offset="50%" stop-color="#FACC15" />
+      <stop offset="100%" stop-color="#EAB308" />
+    </linearGradient>
+  </defs>
+  <rect width="220" height="220" rx="52" fill="#0B0B0D" />
+  <circle cx="110" cy="110" r="82" stroke="url(#meemGoldIcon)" stroke-width="10.5" />
+  <path
+    d="M 65 67 A 59 59 0 0 1 163 136"
+    stroke="url(#meemGoldIcon)"
+    stroke-width="9.5"
+    stroke-linecap="round"
+  />
+  <path
+    d="M 150 156 A 59 59 0 0 1 52 91"
+    stroke="url(#meemGoldIcon)"
+    stroke-width="9.5"
+    stroke-linecap="round"
+  />
+  <path
+    d="M 76 147 A 42 42 0 0 0 148 125"
+    stroke="url(#meemGoldIcon)"
+    stroke-width="8"
+    stroke-linecap="round"
+  />
+  <path
+    d="M 71 124 V 104 C 71 93 89 93 90 104 V 124 M 90 104 C 91 93 109 93 110 104 V 124 M 110 104 C 111 93 129 93 130 104 V 124"
+    stroke="url(#meemGoldIcon)"
+    stroke-width="18.5"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+</svg>
