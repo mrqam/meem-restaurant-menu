@@ -3,6 +3,11 @@ import { SITE_DATA_BASE } from './analytics';
 let settingsRecordId = null;
 const itemRecordIds = new Map();
 
+const MEDIA_REF_PREFIX = 'sitedata-media:';
+const CHUNK_SIZE = 12000;
+const mediaCache = new Map(); // mediaId -> full dataUrl
+const dataUrlToMediaId = new Map(); // full dataUrl -> mediaId
+
 function makeIdempotencyKey() {
   try {
     if (typeof crypto !== 'undefined' && crypto.randomUUID) {
@@ -32,50 +37,131 @@ async function fetchAllRecords(collection, maxPages = 15) {
   return all;
 }
 
-function jsonByteLength(obj) {
-  try {
-    return new TextEncoder().encode(JSON.stringify(obj)).length;
-  } catch {
-    return JSON.stringify(obj).length * 2;
+async function uploadMediaDataUrl(dataUrl) {
+  if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')) {
+    return dataUrl;
   }
-}
-
-function sanitizeItemPayload(item, prevItem) {
-  const clean = { ...item };
-  const wrapper = {
-    item_key: String(clean.id || '').slice(0, 80),
-    payload: clean,
-    updated_ms: Date.now(),
-  };
-  if (jsonByteLength(wrapper) <= 14500) {
-    return clean;
+  if (dataUrlToMediaId.has(dataUrl)) {
+    return `${MEDIA_REF_PREFIX}${dataUrlToMediaId.get(dataUrl)}`;
   }
 
-  // Strip oversized inline base64 data URIs so Site Data 16 KB record limit is never exceeded
-  if (typeof clean.image === 'string' && clean.image.startsWith('data:') && clean.image.length > 1000) {
-    clean.image =
-      prevItem?.image && !prevItem.image.startsWith('data:') ? prevItem.image : '';
+  const match = dataUrl.match(/^data:([^;]+);base64,(.*)$/);
+  const mimeType = (match?.[1] || 'image/jpeg').slice(0, 40);
+  const b64 = match?.[2] || dataUrl.split(',')[1] || '';
+  if (!b64) return dataUrl;
+
+  const chunks = [];
+  for (let i = 0; i < b64.length && chunks.length < 30; i += CHUNK_SIZE) {
+    chunks.push(b64.slice(i, i + CHUNK_SIZE));
   }
-  if (clean.variantImages && typeof clean.variantImages === 'object') {
-    const nextVarImgs = {};
-    for (const [k, v] of Object.entries(clean.variantImages)) {
-      if (typeof v === 'string' && v.startsWith('data:') && v.length > 1000) {
-        const prevVal = prevItem?.variantImages?.[k];
-        nextVarImgs[k] = prevVal && !prevVal.startsWith('data:') ? prevVal : '';
-      } else {
-        nextVarImgs[k] = v;
+  if (chunks.length === 0) return dataUrl;
+
+  const mediaId = `img_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+  const totalChunks = chunks.length;
+
+  for (let start = 0; start < chunks.length; start += 4) {
+    const batch = chunks.slice(start, start + 4);
+    const responses = await Promise.all(
+      batch.map((chunkData, offset) =>
+        fetch(`${SITE_DATA_BASE}/media_chunks`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Idempotency-Key': makeIdempotencyKey(),
+          },
+          body: JSON.stringify({
+            media_id: mediaId,
+            chunk_index: start + offset,
+            total_chunks: totalChunks,
+            mime_type: mimeType,
+            chunk_data: chunkData,
+          }),
+        })
+      )
+    );
+    for (const r of responses) {
+      if (!r.ok) {
+        throw new Error(`Chunk upload failed: ${r.status}`);
       }
     }
-    clean.variantImages = nextVarImgs;
+  }
+
+  mediaCache.set(mediaId, dataUrl);
+  dataUrlToMediaId.set(dataUrl, mediaId);
+  return `${MEDIA_REF_PREFIX}${mediaId}`;
+}
+
+function reassembleMediaChunks(chunkRecords = []) {
+  const groups = new Map();
+  for (const rec of chunkRecords) {
+    const d = rec?.data;
+    if (!d?.media_id || typeof d.chunk_data !== 'string') continue;
+    if (!groups.has(d.media_id)) groups.set(d.media_id, []);
+    groups.get(d.media_id).push(d);
+  }
+
+  const result = new Map();
+  for (const [mediaId, parts] of groups.entries()) {
+    const expectedTotal = Number(parts[0]?.total_chunks) || parts.length;
+    parts.sort((a, b) => (Number(a.chunk_index) || 0) - (Number(b.chunk_index) || 0));
+    if (parts.length < expectedTotal) continue;
+    const joined = parts.map((p) => p.chunk_data).join('');
+    const mime = parts[0]?.mime_type || 'image/jpeg';
+    const dataUrl = `data:${mime};base64,${joined}`;
+    result.set(mediaId, dataUrl);
+    mediaCache.set(mediaId, dataUrl);
+    dataUrlToMediaId.set(dataUrl, mediaId);
+  }
+  return result;
+}
+
+function resolveMediaRef(val, mediaMap) {
+  if (typeof val !== 'string' || !val.startsWith(MEDIA_REF_PREFIX)) return val;
+  const mediaId = val.slice(MEDIA_REF_PREFIX.length);
+  return mediaMap.get(mediaId) || mediaCache.get(mediaId) || val;
+}
+
+function resolveItemMediaRefs(item, mediaMap) {
+  if (!item || typeof item !== 'object') return item;
+  const resolved = { ...item };
+  if (typeof resolved.image === 'string') {
+    resolved.image = resolveMediaRef(resolved.image, mediaMap);
+  }
+  if (Array.isArray(resolved.variants)) {
+    resolved.variants = resolved.variants.map((v) =>
+      v && typeof v.image === 'string'
+        ? { ...v, image: resolveMediaRef(v.image, mediaMap) }
+        : v
+    );
+  }
+  return resolved;
+}
+
+async function prepareRemoteItemPayload(item) {
+  const clean = { ...item };
+  if (typeof clean.image === 'string' && clean.image.startsWith('data:image/')) {
+    clean.image = await uploadMediaDataUrl(clean.image);
+  }
+  if (Array.isArray(clean.variants)) {
+    clean.variants = await Promise.all(
+      clean.variants.map(async (v) => {
+        if (v && typeof v.image === 'string' && v.image.startsWith('data:image/')) {
+          const ref = await uploadMediaDataUrl(v.image);
+          return { ...v, image: ref };
+        }
+        return v;
+      })
+    );
   }
   return clean;
 }
 
 export async function fetchSiteConfig(defaultItems = []) {
   try {
-    const [settingsRes, itemRecords] = await Promise.all([
+    const [settingsRes, itemRecords, chunkRecords] = await Promise.all([
       fetch(`${SITE_DATA_BASE}/store_settings?limit=10`, { cache: 'no-store' }),
       fetchAllRecords('menu_items', 15),
+      fetchAllRecords('media_chunks', 30).catch(() => []),
     ]);
 
     if (!settingsRes.ok) throw new Error('store_settings fetch failed');
@@ -88,13 +174,15 @@ export async function fetchSiteConfig(defaultItems = []) {
       settingsRecordId = mainRecord.id;
     }
 
+    const mediaMap = reassembleMediaChunks(chunkRecords);
+
     itemRecordIds.clear();
     const remoteItemMap = new Map();
     for (const rec of itemRecords) {
       const key = rec?.data?.item_key || rec?.data?.payload?.id;
       if (key && rec?.data?.payload) {
         itemRecordIds.set(key, rec.id);
-        remoteItemMap.set(key, rec.data.payload);
+        remoteItemMap.set(key, resolveItemMediaRefs(rec.data.payload, mediaMap));
       }
     }
 
@@ -231,39 +319,43 @@ export async function syncItemsDiffToSiteData(prevItems = [], nextItems = [], fu
       }
 
       const itemKey = String(nextItem.id).slice(0, 80);
-      const cleanPayload = sanitizeItemPayload(nextItem, prevItem);
-      const recordBody = {
-        item_key: itemKey,
-        payload: cleanPayload,
-        updated_ms: Date.now(),
-      };
+      tasks.push(
+        (async () => {
+          const cleanPayload = await prepareRemoteItemPayload(nextItem);
+          const recordBody = {
+            item_key: itemKey,
+            payload: cleanPayload,
+            updated_ms: Date.now(),
+          };
 
-      const existingRecordId = itemRecordIds.get(itemKey);
-      if (existingRecordId) {
-        tasks.push(
-          fetch(`${SITE_DATA_BASE}/menu_items/${encodeURIComponent(existingRecordId)}`, {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(recordBody),
-          }).catch(() => {})
-        );
-      } else {
-        tasks.push(
-          fetch(`${SITE_DATA_BASE}/menu_items`, {
+          const existingRecordId = itemRecordIds.get(itemKey);
+          if (existingRecordId) {
+            const res = await fetch(
+              `${SITE_DATA_BASE}/menu_items/${encodeURIComponent(existingRecordId)}`,
+              {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(recordBody),
+              }
+            );
+            if (res.ok || res.status !== 404) return;
+            itemRecordIds.delete(itemKey);
+          }
+
+          const createRes = await fetch(`${SITE_DATA_BASE}/menu_items`, {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
               'Idempotency-Key': makeIdempotencyKey(),
             },
             body: JSON.stringify(recordBody),
-          })
-            .then((r) => (r.ok ? r.json() : null))
-            .then((json) => {
-              if (json?.record?.id) itemRecordIds.set(itemKey, json.record.id);
-            })
-            .catch(() => {})
-        );
-      }
+          });
+          if (createRes.ok) {
+            const json = await createRes.json();
+            if (json?.record?.id) itemRecordIds.set(itemKey, json.record.id);
+          }
+        })().catch(() => {})
+      );
     }
 
     for (const prevItem of prevItems) {
@@ -290,16 +382,20 @@ export async function syncItemsDiffToSiteData(prevItems = [], nextItems = [], fu
 
 export async function resetSiteConfig() {
   try {
-    const [settingsRecords, itemRecords] = await Promise.all([
+    const [settingsRecords, itemRecords, mediaRecords] = await Promise.all([
       fetchAllRecords('store_settings', 5),
       fetchAllRecords('menu_items', 15),
+      fetchAllRecords('media_chunks', 30).catch(() => []),
     ]);
     settingsRecordId = null;
     itemRecordIds.clear();
+    mediaCache.clear();
+    dataUrlToMediaId.clear();
 
     const deletes = [
       ...settingsRecords.map((r) => ({ col: 'store_settings', id: r.id })),
       ...itemRecords.map((r) => ({ col: 'menu_items', id: r.id })),
+      ...mediaRecords.map((r) => ({ col: 'media_chunks', id: r.id })),
     ];
 
     for (let i = 0; i < deletes.length; i += 5) {

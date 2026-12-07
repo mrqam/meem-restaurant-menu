@@ -42,7 +42,24 @@ import {
 } from '../data/analytics';
 import MeemLogo from './MeemLogo';
 
-function compressImageFile(file, maxDim = 520) {
+function encodeCanvasWithBudget(canvas, maxChars = 48000) {
+  const probe = canvas.toDataURL('image/webp', 0.82);
+  const mime = probe.startsWith('data:image/webp') ? 'image/webp' : 'image/jpeg';
+  if (probe.startsWith(`data:${mime}`) && probe.length <= maxChars) {
+    return probe;
+  }
+  for (const q of [0.74, 0.64, 0.52]) {
+    const attempt = canvas.toDataURL(mime, q);
+    if (attempt.length <= maxChars) return attempt;
+  }
+  const smallCanvas = document.createElement('canvas');
+  smallCanvas.width = Math.max(1, Math.round(canvas.width * 0.72));
+  smallCanvas.height = Math.max(1, Math.round(canvas.height * 0.72));
+  smallCanvas.getContext('2d').drawImage(canvas, 0, 0, smallCanvas.width, smallCanvas.height);
+  return smallCanvas.toDataURL(mime, 0.68);
+}
+
+function compressImageFile(file, maxDim = 600, maxChars = 48000) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {
@@ -56,7 +73,7 @@ function compressImageFile(file, maxDim = 520) {
         canvas.height = h;
         const ctx = canvas.getContext('2d');
         ctx.drawImage(img, 0, 0, w, h);
-        resolve(canvas.toDataURL('image/webp', 0.82));
+        resolve(encodeCanvasWithBudget(canvas, maxChars));
       };
       img.onerror = reject;
       img.src = reader.result;
@@ -109,6 +126,7 @@ export default function AdminDashboard({
   const [filterCat, setFilterCat] = useState('all');
 
   const [editingItem, setEditingItem] = useState(null);
+  const [savingItem, setSavingItem] = useState(false);
   const [editingBranch, setEditingBranch] = useState(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
 
@@ -190,9 +208,9 @@ export default function AdminDashboard({
     setConfirmDeleteId(null);
   };
 
-  const handleSaveProductForm = (e) => {
+  const handleSaveProductForm = async (e) => {
     e.preventDefault();
-    if (!editingItem || !editingItem.nameAr.trim()) return;
+    if (!editingItem || !editingItem.nameAr.trim() || savingItem) return;
     const fallbackPrice = Number(editingItem.price) || 0;
     const rawVariants =
       Array.isArray(editingItem.variants) && editingItem.variants.length > 0
@@ -214,12 +232,17 @@ export default function AdminDashboard({
     };
 
     const exists = items.some((i) => i.id === cleaned.id);
-    if (exists) {
-      onSaveItems(items.map((i) => (i.id === cleaned.id ? cleaned : i)));
-    } else {
-      onSaveItems([cleaned, ...items]);
+    const nextItems = exists
+      ? items.map((i) => (i.id === cleaned.id ? cleaned : i))
+      : [cleaned, ...items];
+
+    setSavingItem(true);
+    try {
+      await onSaveItems(nextItems);
+      setEditingItem(null);
+    } finally {
+      setSavingItem(false);
     }
-    setEditingItem(null);
   };
 
   const handleSaveBranchForm = (e) => {
@@ -1892,13 +1915,26 @@ export default function AdminDashboard({
                             accept="image/*"
                             className="hidden"
                             onChange={async (e) => {
-                              const file = e.target.files?.[0];
+                              const input = e.target;
+                              const file = input.files?.[0];
                               if (!file) return;
-                              const dataUrl = await compressImageFile(file, 480);
-                              const next = editingItem.variants.map((row, i) =>
-                                i === idx ? { ...row, image: dataUrl } : row
-                              );
-                              setEditingItem({ ...editingItem, variants: next });
+                              try {
+                                const dataUrl = await compressImageFile(file, 480);
+                                setEditingItem((prev) =>
+                                  prev
+                                    ? {
+                                        ...prev,
+                                        variants: prev.variants.map((row, i) =>
+                                          i === idx ? { ...row, image: dataUrl } : row
+                                        ),
+                                      }
+                                    : prev
+                                );
+                              } catch {
+                                // ignore invalid image file
+                              } finally {
+                                input.value = '';
+                              }
                             }}
                           />
                         </label>
@@ -1948,10 +1984,17 @@ export default function AdminDashboard({
                   accept="image/*"
                   className="hidden"
                   onChange={async (e) => {
-                    const file = e.target.files?.[0];
+                    const input = e.target;
+                    const file = input.files?.[0];
                     if (!file) return;
-                    const dataUrl = await compressImageFile(file);
-                    setEditingItem({ ...editingItem, image: dataUrl });
+                    try {
+                      const dataUrl = await compressImageFile(file);
+                      setEditingItem((prev) => (prev ? { ...prev, image: dataUrl } : prev));
+                    } catch {
+                      // ignore invalid image file
+                    } finally {
+                      input.value = '';
+                    }
                   }}
                 />
               </label>
@@ -1978,9 +2021,16 @@ export default function AdminDashboard({
 
             <button
               type="submit"
-              className="w-full py-3 rounded-xl bg-meem-950 text-gold-400 font-black text-sm"
+              disabled={savingItem}
+              className="w-full py-3 rounded-xl bg-meem-950 text-gold-400 font-black text-sm disabled:opacity-60"
             >
-              {isAr ? 'حفظ التغييرات' : 'Save Changes'}
+              {savingItem
+                ? isAr
+                  ? 'جاري رفع الصورة وحفظ التغييرات...'
+                  : 'Uploading & saving...'
+                : isAr
+                ? 'حفظ التغييرات'
+                : 'Save Changes'}
             </button>
           </form>
         </div>

@@ -49,6 +49,18 @@
       "access": { "read": "public", "insert": "public", "update": "public", "delete": "public" },
       "publicMutation": "open",
       "rateLimit": "240/hour/ip"
+    },
+    "media_chunks": {
+      "fields": {
+        "media_id": { "type": "string", "required": true, "maxLength": 80 },
+        "chunk_index": { "type": "integer", "required": true, "minimum": 0, "maximum": 40 },
+        "total_chunks": { "type": "integer", "required": true, "minimum": 1, "maximum": 40 },
+        "mime_type": { "type": "string", "maxLength": 40 },
+        "chunk_data": { "type": "string", "required": true, "maxLength": 13500 }
+      },
+      "access": { "read": "public", "insert": "public", "update": "public", "delete": "public" },
+      "publicMutation": "open",
+      "rateLimit": "360/hour/ip"
     }
   }
 }

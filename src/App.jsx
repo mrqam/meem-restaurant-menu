@@ -131,6 +131,11 @@ export default function App() {
     cartRef.current = cart;
   }, [cart]);
 
+  const storeConfigRef = useRef(storeConfig);
+  useEffect(() => {
+    storeConfigRef.current = storeConfig;
+  }, [storeConfig]);
+
   useEffect(() => {
     if (view !== 'admin') {
       trackVisit();
@@ -255,12 +260,12 @@ export default function App() {
     });
   };
 
-  const handleSaveItems = (items) => {
-    setStoreConfig((prev) => {
-      const next = { ...prev, items };
-      syncItemsDiffToSiteData(prev.items, items, next);
-      return next;
-    });
+  const handleSaveItems = async (items) => {
+    const prev = storeConfigRef.current;
+    const next = { ...prev, items };
+    storeConfigRef.current = next;
+    setStoreConfig(next);
+    await syncItemsDiffToSiteData(prev.items, items, next);
   };
 
   const handleResetStoreConfig = () => {
