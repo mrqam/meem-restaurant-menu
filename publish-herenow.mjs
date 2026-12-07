@@ -91,6 +91,14 @@ function prepareHtmlFiles(origin) {
     .replace(/<meta\s+name="twitter:image"[^>]*>/i, `<meta name="twitter:image" content="${adminImg}" />`);
 
   fs.writeFileSync(path.join(adminDir, 'index.html'), adminHtml, 'utf8');
+
+  // Ensure .herenow/data.json is always copied into dist (Vite may skip dot-directories in public/)
+  const srcDataManifest = path.resolve('public', '.herenow', 'data.json');
+  if (fs.existsSync(srcDataManifest)) {
+    const destDataDir = path.join(DIST_DIR, '.herenow');
+    fs.mkdirSync(destDataDir, { recursive: true });
+    fs.copyFileSync(srcDataManifest, path.join(destDataDir, 'data.json'));
+  }
 }
 
 async function deployOnce(apiKey, existingSlug) {
@@ -154,7 +162,8 @@ async function deployOnce(apiKey, existingSlug) {
     body: JSON.stringify({ versionId }),
   });
   if (!finalizeRes.ok) {
-    throw new Error(`Finalize failed: ${finalizeRes.status}`);
+    const finErr = await finalizeRes.text();
+    throw new Error(`Finalize failed: ${finalizeRes.status}\n${finErr}`);
   }
 
   return initData;

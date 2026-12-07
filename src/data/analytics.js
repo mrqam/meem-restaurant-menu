@@ -1,4 +1,4 @@
-export const API_BASE = 'https://meem-restaurant-menu.onrender.com';
+export const SITE_DATA_BASE = '/.herenow/data';
 
 const ANALYTICS_KEY = 'meem_analytics_v1';
 const VISIT_COUNTED_KEY = 'meem_visit_counted_v1';
@@ -12,12 +12,24 @@ function createEmptyAnalytics() {
     cartOpens: 0,
     totalAddToCart: 0,
     productStats: {},
+    locationStats: {},
     orderModes: { delivery: 0, pickup: 0 },
     paymentMethods: { card: 0, cash: 0, split: 0 },
     completedOrders: [],
     abandonedCarts: [],
     activeSessionCart: null,
   };
+}
+
+function makeIdempotencyKey() {
+  try {
+    if (typeof crypto !== 'undefined' && crypto.randomUUID) {
+      return crypto.randomUUID();
+    }
+  } catch {
+    // ignore
+  }
+  return `idemp-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
 function getSessionId() {
@@ -33,6 +45,35 @@ function getSessionId() {
   }
 }
 
+export function extractLocationArea(deliveryLocation) {
+  const addr = String(deliveryLocation?.address || '').replace(/\s+/g, ' ').trim();
+  if (addr) {
+    const parts = addr
+      .split(/[,،\-]/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (parts.length > 0) {
+      const picked =
+        parts[0].length < 4 && parts.length > 1 ? `${parts[0]} - ${parts[1]}` : parts[0];
+      return picked.slice(0, 80);
+    }
+    return addr.slice(0, 80);
+  }
+  const lat = Number(deliveryLocation?.lat);
+  const lng = Number(deliveryLocation?.lng);
+  if (
+    deliveryLocation?.lat !== null &&
+    deliveryLocation?.lat !== undefined &&
+    deliveryLocation?.lng !== null &&
+    deliveryLocation?.lng !== undefined &&
+    Number.isFinite(lat) &&
+    Number.isFinite(lng)
+  ) {
+    return `منطقة (${lat.toFixed(2)}, ${lng.toFixed(2)})`;
+  }
+  return '';
+}
+
 export function getAnalytics() {
   const base = createEmptyAnalytics();
   try {
@@ -44,6 +85,7 @@ export function getAnalytics() {
       ...parsed,
       dailyVisits: parsed.dailyVisits || {},
       productStats: parsed.productStats || {},
+      locationStats: parsed.locationStats || {},
       orderModes: { ...base.orderModes, ...(parsed.orderModes || {}) },
       paymentMethods: { ...base.paymentMethods, ...(parsed.paymentMethods || {}) },
       completedOrders: Array.isArray(parsed.completedOrders) ? parsed.completedOrders : [],
@@ -72,9 +114,60 @@ export function resetAnalytics() {
   return empty;
 }
 
+function buildEventBody(type, payload = {}) {
+  const record = {
+    event_type: String(type || 'visit').slice(0, 40),
+    day_key: getTodayKey(),
+    session_id: String(payload.sessionId || getSessionId()).slice(0, 80),
+    ts: Date.now(),
+  };
+
+  if (payload.id) record.item_id = String(payload.id).slice(0, 80);
+  if (payload.nameAr) record.item_name = String(payload.nameAr).slice(0, 160);
+  if (payload.qty !== undefined) {
+    record.qty = Math.min(1000, Math.max(0, Math.round(Number(payload.qty) || 0)));
+  }
+  if (payload.total !== undefined) {
+    record.total = Math.min(1000000, Math.max(0, Number(payload.total) || 0));
+  }
+  if (payload.itemsCount !== undefined) {
+    record.items_count = Math.min(1000, Math.max(0, Math.round(Number(payload.itemsCount) || 0)));
+  }
+  if (payload.orderMode) record.order_mode = String(payload.orderMode).slice(0, 24);
+  if (payload.paymentMethod) record.payment_method = String(payload.paymentMethod).slice(0, 24);
+  if (payload.itemsSummary) record.items_summary = String(payload.itemsSummary).slice(0, 1200);
+  if (Array.isArray(payload.items)) record.order_items = { items: payload.items };
+  if (payload.locationArea) record.location_area = String(payload.locationArea).slice(0, 120);
+  if (payload.locationAddress) record.location_address = String(payload.locationAddress).slice(0, 240);
+  if (payload.locationMapsUrl) record.location_maps_url = String(payload.locationMapsUrl).slice(0, 300);
+
+  const lat = Number(payload.locationLat);
+  if (
+    payload.locationLat !== null &&
+    payload.locationLat !== undefined &&
+    Number.isFinite(lat) &&
+    lat >= -90 &&
+    lat <= 90
+  ) {
+    record.location_lat = lat;
+  }
+  const lng = Number(payload.locationLng);
+  if (
+    payload.locationLng !== null &&
+    payload.locationLng !== undefined &&
+    Number.isFinite(lng) &&
+    lng >= -180 &&
+    lng <= 180
+  ) {
+    record.location_lng = lng;
+  }
+
+  return record;
+}
+
 function sendServerEvent(type, payload = {}, useBeacon = false) {
-  const body = JSON.stringify({ type, payload });
-  const url = `${API_BASE}/api/analytics/event`;
+  const body = JSON.stringify(buildEventBody(type, payload));
+  const url = `${SITE_DATA_BASE}/analytics_events`;
   try {
     if (useBeacon && typeof navigator !== 'undefined' && navigator.sendBeacon) {
       const blob = new Blob([body], { type: 'application/json' });
@@ -82,7 +175,10 @@ function sendServerEvent(type, payload = {}, useBeacon = false) {
     }
     fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'Idempotency-Key': makeIdempotencyKey(),
+      },
       body,
       keepalive: true,
     }).catch(() => {});
@@ -91,24 +187,144 @@ function sendServerEvent(type, payload = {}, useBeacon = false) {
   }
 }
 
+async function fetchAllAnalyticsRecords(maxPages = 20) {
+  const all = [];
+  let cursor = '';
+  for (let page = 0; page < maxPages; page += 1) {
+    const qs = cursor
+      ? `?limit=100&cursor=${encodeURIComponent(cursor)}`
+      : '?limit=100';
+    const res = await fetch(`${SITE_DATA_BASE}/analytics_events${qs}`, { cache: 'no-store' });
+    if (!res.ok) throw new Error(`Site Data error ${res.status}`);
+    const json = await res.json();
+    const batch = Array.isArray(json.records) ? json.records : [];
+    all.push(...batch);
+    if (!json.nextCursor || batch.length === 0) break;
+    cursor = json.nextCursor;
+  }
+  return all;
+}
+
+function replayAnalyticsRecords(recordsNewestFirst) {
+  const data = createEmptyAnalytics();
+  const ordered = [...recordsNewestFirst].reverse(); // oldest -> newest
+
+  const ensureProduct = (id, nameAr) => {
+    if (!data.productStats[id]) {
+      data.productStats[id] = {
+        id,
+        nameAr: nameAr || id,
+        views: 0,
+        added: 0,
+        ordered: 0,
+      };
+    } else if (nameAr) {
+      data.productStats[id].nameAr = nameAr;
+    }
+    return data.productStats[id];
+  };
+
+  for (const rec of ordered) {
+    const d = rec?.data || {};
+    const type = d.event_type;
+    const ts = Number(d.ts) || (rec.createdAt ? new Date(rec.createdAt).getTime() : Date.now());
+    const dayKey = d.day_key || new Date(ts).toISOString().slice(0, 10);
+
+    if (type === 'visit') {
+      data.totalVisits += 1;
+      data.dailyVisits[dayKey] = (data.dailyVisits[dayKey] || 0) + 1;
+    } else if (type === 'menu_open') {
+      data.menuOpens += 1;
+    } else if (type === 'cart_open') {
+      data.cartOpens += 1;
+    } else if (type === 'product_view' && d.item_id) {
+      const prod = ensureProduct(d.item_id, d.item_name);
+      prod.views += 1;
+    } else if (type === 'add_to_cart') {
+      const qty = Math.max(1, Number(d.qty) || 1);
+      data.totalAddToCart += qty;
+      if (d.item_id) {
+        const prod = ensureProduct(d.item_id, d.item_name);
+        prod.added += qty;
+      }
+    } else if (type === 'cart_abandoned') {
+      const sid = d.session_id || rec.id;
+      const abandoned = {
+        id: sid,
+        timestamp: ts,
+        itemsCount: Number(d.items_count) || 0,
+        total: Number(d.total) || 0,
+        itemsSummary: d.items_summary || '',
+      };
+      data.abandonedCarts = [
+        abandoned,
+        ...data.abandonedCarts.filter((c) => c.id !== sid),
+      ].slice(0, 30);
+    } else if (type === 'order_completed') {
+      if (d.session_id) {
+        data.abandonedCarts = data.abandonedCarts.filter((c) => c.id !== d.session_id);
+      }
+      if (d.order_mode === 'pickup') data.orderModes.pickup += 1;
+      else data.orderModes.delivery += 1;
+
+      if (d.payment_method === 'cash') data.paymentMethods.cash += 1;
+      else if (d.payment_method === 'split') data.paymentMethods.split += 1;
+      else data.paymentMethods.card += 1;
+
+      const orderItems = Array.isArray(d.order_items?.items)
+        ? d.order_items.items
+        : Array.isArray(d.order_items)
+        ? d.order_items
+        : [];
+      for (const item of orderItems) {
+        if (!item?.id) continue;
+        const prod = ensureProduct(item.id, item.nameAr);
+        prod.ordered += Math.max(1, Number(item.qty) || 1);
+      }
+
+      const orderTotal = Number(d.total) || 0;
+      if (d.order_mode !== 'pickup' && d.location_area) {
+        const prevLoc = data.locationStats[d.location_area] || {
+          area: d.location_area,
+          count: 0,
+          totalSales: 0,
+          mapsUrl: '',
+          lastTimestamp: 0,
+        };
+        data.locationStats[d.location_area] = {
+          area: d.location_area,
+          count: prevLoc.count + 1,
+          totalSales: prevLoc.totalSales + orderTotal,
+          mapsUrl: d.location_maps_url || prevLoc.mapsUrl,
+          lastTimestamp: Math.max(prevLoc.lastTimestamp, ts),
+        };
+      }
+
+      const orderRecord = {
+        id: rec.id || `ord-${ts}`,
+        timestamp: ts,
+        total: orderTotal,
+        itemsCount: Number(d.items_count) || 0,
+        orderMode: d.order_mode || 'delivery',
+        paymentMethod: d.payment_method || 'card',
+        itemsSummary: d.items_summary || '',
+        locationArea: d.location_area || '',
+        locationAddress: d.location_address || '',
+        locationMapsUrl: d.location_maps_url || '',
+      };
+      data.completedOrders = [orderRecord, ...data.completedOrders].slice(0, 30);
+    }
+  }
+
+  return data;
+}
+
 export async function fetchServerAnalytics() {
   try {
-    const res = await fetch(`${API_BASE}/api/analytics`, { cache: 'no-store' });
-    if (!res.ok) throw new Error('Failed to fetch analytics');
-    const serverData = await res.json();
-    const base = createEmptyAnalytics();
-    const merged = {
-      ...base,
-      ...serverData,
-      dailyVisits: serverData.dailyVisits || {},
-      productStats: serverData.productStats || {},
-      orderModes: { ...base.orderModes, ...(serverData.orderModes || {}) },
-      paymentMethods: { ...base.paymentMethods, ...(serverData.paymentMethods || {}) },
-      completedOrders: Array.isArray(serverData.completedOrders) ? serverData.completedOrders : [],
-      abandonedCarts: Array.isArray(serverData.abandonedCarts) ? serverData.abandonedCarts : [],
-    };
-    saveAnalytics(merged);
-    return merged;
+    const records = await fetchAllAnalyticsRecords(20);
+    const aggregated = replayAnalyticsRecords(records);
+    saveAnalytics(aggregated);
+    return aggregated;
   } catch {
     return getAnalytics();
   }
@@ -117,14 +333,19 @@ export async function fetchServerAnalytics() {
 export async function resetServerAnalytics() {
   const empty = resetAnalytics();
   try {
-    const res = await fetch(`${API_BASE}/api/analytics/reset`, { method: 'POST' });
-    if (res.ok) {
-      const data = await res.json();
-      saveAnalytics(data);
-      return data;
+    const records = await fetchAllAnalyticsRecords(20);
+    for (let i = 0; i < records.length; i += 5) {
+      const chunk = records.slice(i, i + 5);
+      await Promise.all(
+        chunk.map((rec) =>
+          fetch(`${SITE_DATA_BASE}/analytics_events/${encodeURIComponent(rec.id)}`, {
+            method: 'DELETE',
+          }).catch(() => {})
+        )
+      );
     }
   } catch {
-    // fallback to local reset
+    // ignore network errors during reset
   }
   return empty;
 }
@@ -243,11 +464,26 @@ export function trackCartAbandoned(cart, useBeacon = false) {
   sendServerEvent('cart_abandoned', { sessionId, ...summary }, useBeacon);
 }
 
-export function trackOrderCompleted({ cart, grandTotal, orderMode, paymentMethod }) {
+export function trackOrderCompleted({
+  cart,
+  grandTotal,
+  orderMode,
+  paymentMethod,
+  deliveryLocation,
+}) {
   if (!Array.isArray(cart) || cart.length === 0) return;
   const data = getAnalytics();
   const sessionId = getSessionId();
   const summary = summarizeCart(cart);
+  const now = Date.now();
+  const orderTotal = Number(grandTotal) || summary.total;
+
+  const isDelivery = orderMode !== 'pickup';
+  const locationArea = isDelivery ? extractLocationArea(deliveryLocation) : '';
+  const locationAddress = isDelivery ? String(deliveryLocation?.address || '').trim() : '';
+  const locationMapsUrl = isDelivery ? String(deliveryLocation?.mapsUrl || '').trim() : '';
+  const locationLat = isDelivery ? deliveryLocation?.lat : null;
+  const locationLng = isDelivery ? deliveryLocation?.lng : null;
 
   data.abandonedCarts = data.abandonedCarts.filter((c) => c.id !== sessionId);
   data.activeSessionCart = null;
@@ -275,14 +511,34 @@ export function trackOrderCompleted({ cart, grandTotal, orderMode, paymentMethod
     };
   });
 
+  if (isDelivery && locationArea) {
+    const prevLoc = data.locationStats[locationArea] || {
+      area: locationArea,
+      count: 0,
+      totalSales: 0,
+      mapsUrl: '',
+      lastTimestamp: 0,
+    };
+    data.locationStats[locationArea] = {
+      area: locationArea,
+      count: prevLoc.count + 1,
+      totalSales: prevLoc.totalSales + orderTotal,
+      mapsUrl: locationMapsUrl || prevLoc.mapsUrl,
+      lastTimestamp: now,
+    };
+  }
+
   const orderRecord = {
-    id: `ord-${Date.now()}`,
-    timestamp: Date.now(),
-    total: Number(grandTotal) || summary.total,
+    id: `ord-${now}`,
+    timestamp: now,
+    total: orderTotal,
     itemsCount: summary.itemsCount,
     orderMode: orderMode || 'delivery',
     paymentMethod: paymentMethod || 'card',
     itemsSummary: summary.itemsSummary,
+    locationArea,
+    locationAddress,
+    locationMapsUrl,
   };
   data.completedOrders = [orderRecord, ...data.completedOrders].slice(0, 30);
   saveAnalytics(data);
@@ -295,5 +551,10 @@ export function trackOrderCompleted({ cart, grandTotal, orderMode, paymentMethod
     paymentMethod: orderRecord.paymentMethod,
     itemsSummary: summary.itemsSummary,
     items: cart.map((e) => ({ id: e.id, nameAr: e.nameAr, qty: e.qty })),
+    locationArea,
+    locationAddress,
+    locationMapsUrl,
+    locationLat,
+    locationLng,
   });
 }

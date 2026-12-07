@@ -1234,6 +1234,18 @@ export default function AdminDashboard({
             )
             .slice(0, 6);
 
+          const topLocations = Object.values(analyticsData.locationStats || {})
+            .sort(
+              (a, b) =>
+                (b.count || 0) - (a.count || 0) || (b.totalSales || 0) - (a.totalSales || 0)
+            )
+            .slice(0, 10);
+          const totalLocatedOrders = topLocations.reduce(
+            (sum, loc) => sum + (loc.count || 0),
+            0
+          );
+          const maxLocCount = topLocations[0]?.count || 1;
+
           const totalModes =
             (analyticsData.orderModes?.delivery || 0) + (analyticsData.orderModes?.pickup || 0);
           const totalPay =
@@ -1481,6 +1493,88 @@ export default function AdminDashboard({
                 )}
               </div>
 
+              {/* Most Frequent Order Locations / Areas */}
+              <div className="bg-white rounded-2xl border border-meem-200 p-5 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <MapPin className="w-4 h-4 text-gold-600" />
+                    <h3 className="font-black text-sm">
+                      {isAr
+                        ? 'مواقع ومناطق الطلبات الأكثر تكراراً'
+                        : 'Most Frequent Order Areas & Locations'}
+                    </h3>
+                  </div>
+                  {totalLocatedOrders > 0 && (
+                    <span className="text-[11px] font-bold text-meem-500">
+                      {isAr
+                        ? `${totalLocatedOrders} طلب توصيل بموقع`
+                        : `${totalLocatedOrders} located deliveries`}
+                    </span>
+                  )}
+                </div>
+                {topLocations.length === 0 ? (
+                  <p className="text-xs text-meem-500 py-3">
+                    {isAr
+                      ? 'لا توجد مواقع طلبات توصيل مسجلة بعد.'
+                      : 'No delivery location data recorded yet.'}
+                  </p>
+                ) : (
+                  <div className="space-y-2.5">
+                    {topLocations.map((loc, idx) => {
+                      const pct =
+                        totalLocatedOrders > 0
+                          ? Math.round(((loc.count || 0) / totalLocatedOrders) * 100)
+                          : 0;
+                      const barPct = Math.max(
+                        8,
+                        Math.round(((loc.count || 0) / maxLocCount) * 100)
+                      );
+                      return (
+                        <div
+                          key={loc.area}
+                          className="p-3 rounded-xl bg-meem-50 border border-meem-200 space-y-2"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="w-6 h-6 rounded-lg bg-meem-950 text-gold-400 text-[11px] font-black flex items-center justify-center flex-shrink-0">
+                                #{idx + 1}
+                              </span>
+                              <span className="font-black text-xs text-meem-950 truncate">
+                                {loc.area}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-2 text-[11px] font-extrabold flex-shrink-0">
+                              <span className="px-2 py-0.5 rounded bg-gold-100 text-meem-950">
+                                {isAr ? `${loc.count} طلب (${pct}%)` : `${loc.count} (${pct}%)`}
+                              </span>
+                              <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">
+                                {Math.round(loc.totalSales || 0)} ﷼
+                              </span>
+                              {loc.mapsUrl && (
+                                <a
+                                  href={loc.mapsUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="px-2 py-0.5 rounded bg-white border border-meem-300 text-meem-900 hover:border-gold-500 transition-colors"
+                                >
+                                  {isAr ? 'الخريطة' : 'Map'}
+                                </a>
+                              )}
+                            </div>
+                          </div>
+                          <div className="w-full h-1.5 rounded-full bg-meem-200 overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-gold-500"
+                              style={{ width: `${barPct}%` }}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
               {/* Completed Orders & Abandoned Carts Logs */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="bg-white rounded-2xl border border-meem-200 p-5 space-y-3">
@@ -1523,6 +1617,26 @@ export default function AdminDashboard({
                             <span>•</span>
                             <span>{paymentLabel(ord.paymentMethod)}</span>
                           </div>
+                          {(ord.locationArea || ord.locationAddress) && (
+                            <div className="flex items-center justify-between gap-2 pt-1 text-[10px] font-bold text-meem-700 border-t border-emerald-200/70">
+                              <span className="flex items-center gap-1 min-w-0 truncate">
+                                <MapPin className="w-3 h-3 text-gold-600 flex-shrink-0" />
+                                <span className="truncate">
+                                  {ord.locationAddress || ord.locationArea}
+                                </span>
+                              </span>
+                              {ord.locationMapsUrl && (
+                                <a
+                                  href={ord.locationMapsUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="text-gold-700 underline flex-shrink-0"
+                                >
+                                  {isAr ? 'الخريطة' : 'Map'}
+                                </a>
+                              )}
+                            </div>
+                          )}
                         </div>
                       ))}
                     </div>

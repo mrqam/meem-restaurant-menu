@@ -1,0 +1,54 @@
+{
+  "collections": {
+    "analytics_events": {
+      "fields": {
+        "event_type": { "type": "string", "required": true, "maxLength": 40 },
+        "day_key": { "type": "string", "maxLength": 16 },
+        "session_id": { "type": "string", "maxLength": 80 },
+        "item_id": { "type": "string", "maxLength": 80 },
+        "item_name": { "type": "string", "maxLength": 160 },
+        "qty": { "type": "integer", "minimum": 0, "maximum": 1000 },
+        "total": { "type": "number", "minimum": 0, "maximum": 1000000 },
+        "items_count": { "type": "integer", "minimum": 0, "maximum": 1000 },
+        "order_mode": { "type": "string", "maxLength": 24 },
+        "payment_method": { "type": "string", "maxLength": 24 },
+        "items_summary": { "type": "string", "maxLength": 1200 },
+        "order_items": { "type": "object" },
+        "location_area": { "type": "string", "maxLength": 120 },
+        "location_address": { "type": "string", "maxLength": 240 },
+        "location_maps_url": { "type": "string", "maxLength": 300 },
+        "location_lat": { "type": "number", "minimum": -90, "maximum": 90 },
+        "location_lng": { "type": "number", "minimum": -180, "maximum": 180 },
+        "ts": { "type": "integer", "minimum": 0 }
+      },
+      "access": { "read": "public", "insert": "public", "update": "owner", "delete": "public" },
+      "publicMutation": "open",
+      "rateLimit": "180/hour/ip"
+    },
+    "store_settings": {
+      "fields": {
+        "setting_key": { "type": "string", "required": true, "maxLength": 40 },
+        "theme": { "type": "object" },
+        "appearance": { "type": "object" },
+        "delivery_settings": { "type": "object" },
+        "branches": { "type": "object" },
+        "admin_password": { "type": "string", "maxLength": 80 },
+        "item_order": { "type": "array", "items": { "type": "string", "maxLength": 80 } },
+        "updated_ms": { "type": "integer", "minimum": 0 }
+      },
+      "access": { "read": "public", "insert": "public", "update": "public", "delete": "public" },
+      "publicMutation": "open",
+      "rateLimit": "120/hour/ip"
+    },
+    "menu_items": {
+      "fields": {
+        "item_key": { "type": "string", "required": true, "maxLength": 80 },
+        "payload": { "type": "object", "required": true },
+        "updated_ms": { "type": "integer", "minimum": 0 }
+      },
+      "access": { "read": "public", "insert": "public", "update": "public", "delete": "public" },
+      "publicMutation": "open",
+      "rateLimit": "240/hour/ip"
+    }
+  }
+}

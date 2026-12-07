@@ -19,7 +19,6 @@ import {
   getInitialStoreConfig,
 } from './data/storeConfig';
 import {
-  API_BASE,
   trackVisit,
   trackMenuOpen,
   trackProductView,
@@ -28,6 +27,12 @@ import {
   trackCartAbandoned,
   trackOrderCompleted,
 } from './data/analytics';
+import {
+  fetchSiteConfig,
+  syncSettingsToSiteData,
+  syncItemsDiffToSiteData,
+  resetSiteConfig,
+} from './data/siteDataConfig';
 
 const CART_STORAGE_KEY = 'meem_cart_v1';
 const LOCATION_STORAGE_KEY = 'meem_delivery_location_v1';
@@ -134,11 +139,9 @@ export default function App() {
 
   useEffect(() => {
     let active = true;
-    fetch(`${API_BASE}/api/config`, { cache: 'no-store' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (!active || !data?.config) return;
-        const srv = data.config;
+    fetchSiteConfig(storeConfig.items)
+      .then((srv) => {
+        if (!active || !srv) return;
         setStoreConfig((prev) => ({
           ...prev,
           items: Array.isArray(srv.items) && srv.items.length > 0 ? srv.items : prev.items,
@@ -244,18 +247,18 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'instant' });
   };
 
-  const saveConfigToServer = (cfg) => {
-    fetch(`${API_BASE}/api/config`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ config: cfg }),
-    }).catch(() => {});
-  };
-
   const updateAndSyncConfig = (updater) => {
     setStoreConfig((prev) => {
       const next = typeof updater === 'function' ? updater(prev) : updater;
-      saveConfigToServer(next);
+      syncSettingsToSiteData(next);
+      return next;
+    });
+  };
+
+  const handleSaveItems = (items) => {
+    setStoreConfig((prev) => {
+      const next = { ...prev, items };
+      syncItemsDiffToSiteData(prev.items, items, next);
       return next;
     });
   };
@@ -264,7 +267,7 @@ export default function App() {
     localStorage.removeItem(STORE_CONFIG_KEY);
     const fresh = getInitialStoreConfig();
     setStoreConfig(fresh);
-    saveConfigToServer(fresh);
+    resetSiteConfig();
   };
 
   return (
@@ -280,7 +283,7 @@ export default function App() {
           appearance={storeConfig.appearance}
           deliverySettings={storeConfig.deliverySettings}
           adminPassword={storeConfig.adminPassword}
-          onSaveItems={(items) => updateAndSyncConfig((prev) => ({ ...prev, items }))}
+          onSaveItems={handleSaveItems}
           onSaveBranches={(branches) => updateAndSyncConfig((prev) => ({ ...prev, branches }))}
           onSaveTheme={(theme) => updateAndSyncConfig((prev) => ({ ...prev, theme }))}
           onSaveAppearance={(appearance) =>

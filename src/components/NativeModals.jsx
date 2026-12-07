@@ -787,7 +787,7 @@ export function CartDialog({
 
     const phone = activeBranch?.whatsapp || '966539550554';
     const url = `https://wa.me/${phone}?text=${encodeURIComponent(lines.join('\n'))}`;
-    onOrderCompleted?.({ cart, grandTotal, orderMode, paymentMethod });
+    onOrderCompleted?.({ cart, grandTotal, orderMode, paymentMethod, deliveryLocation });
     window.open(url, '_blank', 'noopener,noreferrer');
   };
 
