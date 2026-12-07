@@ -13,11 +13,13 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import { BRANCHES, CATEGORIES, MENU_ITEMS, SOCIAL_LINKS } from '../data/menuData';
+import { DEFAULT_APPEARANCE } from '../data/storeConfig';
 
 export default function OrderMenuView({
   isAr,
   items = MENU_ITEMS,
   branches = BRANCHES,
+  appearance,
   activeCategory,
   onSelectCategory,
   selectedBranchId,
@@ -29,6 +31,14 @@ export default function OrderMenuView({
   cartCount = 0,
   onOpenCart,
 }) {
+  const ui = { ...DEFAULT_APPEARANCE, ...(appearance || {}) };
+  const isGridLayout = ui.menuLayout === 'grid';
+  const cardRadiusClass =
+    ui.cardRadius === 'sharp'
+      ? 'rounded-lg'
+      : ui.cardRadius === 'pill'
+      ? 'rounded-3xl'
+      : 'rounded-2xl';
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const catScrollRef = useRef(null);
@@ -254,18 +264,30 @@ export default function OrderMenuView({
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div
+                className={
+                  isGridLayout
+                    ? 'grid grid-cols-2 sm:grid-cols-3 gap-3'
+                    : 'grid grid-cols-1 sm:grid-cols-2 gap-3'
+                }
+              >
                 {catItems.map((item) => {
                   const isAvailable = item.available !== false;
                   return (
                     <div
                       key={item.id}
                       onClick={() => onSelectItem(item)}
-                      className={`bg-brand-card rounded-2xl border border-meem-200 hover:border-gold-400 p-3 flex gap-3 shadow-sm hover:shadow-md transition-all cursor-pointer ${
+                      className={`bg-brand-card ${cardRadiusClass} border border-meem-200 hover:border-gold-400 ${
+                        isGridLayout ? 'p-2.5 flex flex-col gap-2.5' : 'p-3 flex gap-3'
+                      } shadow-sm hover:shadow-md transition-all cursor-pointer ${
                         !isAvailable ? 'opacity-60' : ''
                       }`}
                     >
-                      <div className="relative w-24 h-24 sm:w-28 sm:h-28 rounded-xl overflow-hidden bg-meem-950 flex-shrink-0">
+                      <div
+                        className={`relative rounded-xl overflow-hidden bg-meem-950 flex-shrink-0 ${
+                          isGridLayout ? 'w-full h-32 sm:h-40' : 'w-24 h-24 sm:w-28 sm:h-28'
+                        }`}
+                      >
                         <img
                           src={item.image}
                           alt={isAr ? item.nameAr : item.nameEn}

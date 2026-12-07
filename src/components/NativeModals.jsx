@@ -15,9 +15,11 @@ import {
   Trash2,
   LocateFixed,
   Loader2,
-  Map as MapIcon,
+  Banknote,
+  CreditCard,
 } from 'lucide-react';
 import { BRANCHES, SOCIAL_LINKS } from '../data/menuData';
+import { DEFAULT_DELIVERY_SETTINGS } from '../data/storeConfig';
 import MeemLogo from './MeemLogo';
 import MapLocationPicker from './MapLocationPicker';
 
@@ -126,6 +128,7 @@ export function ProductDetailDialog({ item, isAr, onAddToCart, onClose }) {
   }, [item]);
 
   const currentVariant = item?.variants?.[variantIdx];
+  const activeImage = currentVariant?.image || item?.image;
   const unitPrice = currentVariant?.price ?? item?.price ?? 0;
   const totalPrice = unitPrice * qty;
   const isAvailable = item?.available !== false;
@@ -136,7 +139,7 @@ export function ProductDetailDialog({ item, isAr, onAddToCart, onClose }) {
       id: item.id,
       nameAr: item.nameAr,
       nameEn: item.nameEn,
-      image: item.image,
+      image: activeImage,
       variantLabelAr:
         item.variants?.length > 1 && currentVariant ? currentVariant.labelAr : '',
       variantLabelEn:
@@ -159,9 +162,9 @@ export function ProductDetailDialog({ item, isAr, onAddToCart, onClose }) {
         <div dir={isAr ? 'rtl' : 'ltr'} className="flex flex-col max-h-[88vh]">
           <div className="relative h-52 sm:h-60 bg-meem-950 flex-shrink-0">
             <img
-              src={item.image}
+              src={activeImage}
               alt={isAr ? item.nameAr : item.nameEn}
-              className="w-full h-full object-cover"
+              className="w-full h-full object-cover transition-opacity duration-200"
             />
             <button
               type="button"
@@ -326,17 +329,24 @@ export function BranchSelectorDialog({
   onClose,
 }) {
   const dialogRef = useNativeDialog(open, onClose);
-  const [showMapPicker, setShowMapPicker] = useState(false);
+  const autoTriedRef = useRef(false);
   const singleBranch = branches.find((b) => b.status === 'open') || branches[0];
 
   const { locLoading, locError, captureGps } = useGeolocationCapture(isAr, (coords) => {
-    onUpdateDeliveryLocation({
-      ...deliveryLocation,
+    onUpdateDeliveryLocation((prev) => ({
+      ...(prev || {}),
       lat: coords.lat,
       lng: coords.lng,
       mapsUrl: coords.mapsUrl,
-    });
+    }));
   });
+
+  useEffect(() => {
+    if (open && orderMode === 'delivery' && !deliveryLocation?.lat && !autoTriedRef.current) {
+      autoTriedRef.current = true;
+      captureGps();
+    }
+  }, [open, orderMode, deliveryLocation?.lat]);
 
   return (
     <dialog
@@ -387,69 +397,56 @@ export function BranchSelectorDialog({
         </div>
 
         {orderMode === 'delivery' ? (
-          <div className="space-y-3 p-4 rounded-2xl bg-meem-50 border border-meem-200 max-h-[62vh] overflow-y-auto">
-            <p className="text-xs font-black text-meem-950">
-              {isAr ? 'اختر طريقة تحديد موقع التوصيل:' : 'Choose how to set delivery location:'}
-            </p>
-
-            <div className="grid grid-cols-2 gap-2">
+          <div className="space-y-3 p-4 rounded-2xl bg-meem-50 border border-meem-200 max-h-[68vh] overflow-y-auto">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-black text-meem-950">
+                {isAr ? 'موقع التوصيل على الخريطة:' : 'Delivery Location on Map:'}
+              </p>
               <button
                 type="button"
                 onClick={captureGps}
                 disabled={locLoading}
-                className="py-2.5 px-3 rounded-xl bg-gold-400 hover:bg-gold-300 text-meem-950 font-black text-xs flex items-center justify-center gap-1.5 shadow-sm transition-colors disabled:opacity-60"
+                className="px-2.5 py-1.5 rounded-lg bg-gold-400 hover:bg-gold-300 text-meem-950 font-black text-[11px] flex items-center gap-1 shadow-sm transition-colors disabled:opacity-60"
               >
                 {locLoading ? (
-                  <Loader2 className="w-4 h-4 animate-spin flex-shrink-0" />
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
                 ) : (
-                  <LocateFixed className="w-4 h-4 flex-shrink-0" />
+                  <LocateFixed className="w-3.5 h-3.5" />
                 )}
-                <span>
-                  {locLoading
-                    ? isAr
-                      ? 'جاري التحديد...'
-                      : 'Detecting...'
-                    : isAr
-                    ? 'موقعي الحالي (GPS)'
-                    : 'Current GPS'}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setShowMapPicker((v) => !v)}
-                className={`py-2.5 px-3 rounded-xl border font-black text-xs flex items-center justify-center gap-1.5 transition-colors ${
-                  showMapPicker
-                    ? 'bg-meem-950 text-gold-400 border-meem-950'
-                    : 'bg-white hover:bg-meem-100 text-meem-950 border-meem-300'
-                }`}
-              >
-                <MapIcon className="w-4 h-4 flex-shrink-0" />
-                <span>{isAr ? 'اختيار من الخريطة' : 'Pick on Map'}</span>
+                <span>{isAr ? 'تحديث GPS' : 'Refresh GPS'}</span>
               </button>
             </div>
 
-            {showMapPicker && (
+            {open && (
               <MapLocationPicker
                 lat={deliveryLocation?.lat}
                 lng={deliveryLocation?.lng}
                 isAr={isAr}
                 onSelectCoordinates={(coords) =>
-                  onUpdateDeliveryLocation({
-                    ...deliveryLocation,
+                  onUpdateDeliveryLocation((prev) => ({
+                    ...(prev || {}),
                     lat: coords.lat,
                     lng: coords.lng,
                     mapsUrl: coords.mapsUrl,
-                  })
+                  }))
                 }
               />
             )}
 
-            {deliveryLocation?.mapsUrl && (
+            {locLoading ? (
+              <div className="p-2.5 rounded-xl bg-gold-50 border border-gold-300 flex items-center gap-2 text-[11px] font-bold text-meem-900">
+                <Loader2 className="w-4 h-4 animate-spin text-gold-600 flex-shrink-0" />
+                <span>
+                  {isAr ? 'جاري تحديد موقعك تلقائياً...' : 'Detecting your location automatically...'}
+                </span>
+              </div>
+            ) : deliveryLocation?.mapsUrl ? (
               <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between text-[11px] font-bold text-emerald-800">
                 <span className="flex items-center gap-1.5">
                   <Check className="w-4 h-4" />
-                  <span>{isAr ? 'تم حفظ إحداثيات موقعك' : 'Location coordinates saved'}</span>
+                  <span>
+                    {isAr ? 'تم تحديد موقعك على الخريطة ✓' : 'Location set on map ✓'}
+                  </span>
                 </span>
                 <a
                   href={deliveryLocation.mapsUrl}
@@ -461,19 +458,26 @@ export function BranchSelectorDialog({
                   <ExternalLink className="w-3 h-3" />
                 </a>
               </div>
-            )}
-
-            {locError && <p className="text-[11px] font-bold text-red-600">{locError}</p>}
+            ) : locError ? (
+              <p className="text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded-xl p-2">
+                {isAr
+                  ? 'اضغط على الخريطة أو اسحب الدبوس لتحديد موقع التوصيل'
+                  : 'Tap on the map or drag the pin to set your delivery location'}
+              </p>
+            ) : null}
 
             <div>
               <label className="block text-[11px] font-bold text-meem-600 mb-1">
-                {isAr ? 'الحي / اسم الشارع / رقم المنزل' : 'Neighborhood / Street / House'}
+                {isAr ? 'الحي / اسم الشارع / رقم المنزل (اختياري)' : 'Neighborhood / Street / House'}
               </label>
               <input
                 type="text"
                 value={deliveryLocation?.address || ''}
                 onChange={(e) =>
-                  onUpdateDeliveryLocation({ ...deliveryLocation, address: e.target.value })
+                  onUpdateDeliveryLocation((prev) => ({
+                    ...(prev || {}),
+                    address: e.target.value,
+                  }))
                 }
                 placeholder={isAr ? 'مثال: حي الروضة، شارع الأمير...' : 'e.g. Street, Building...'}
                 className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-meem-200 text-xs font-bold text-meem-950 focus:outline-none focus:border-gold-500"
@@ -485,7 +489,7 @@ export function BranchSelectorDialog({
               onClick={onClose}
               className="w-full py-3 rounded-xl bg-meem-950 text-gold-400 font-black text-xs"
             >
-              {isAr ? 'تأكيد موقع التوصيل' : 'Confirm Delivery Location'}
+              {isAr ? 'تأكيد الموقع والمتابعة' : 'Confirm Location & Continue'}
             </button>
           </div>
         ) : (
@@ -665,33 +669,40 @@ export function CartDialog({
   selectedBranchId,
   orderMode,
   deliveryLocation,
+  deliverySettings,
   onUpdateDeliveryLocation,
   onUpdateQty,
   onRemoveItem,
   onClearCart,
+  onOrderCompleted,
   onOpenBranchSelector,
   onClose,
 }) {
   const dialogRef = useNativeDialog(open, onClose);
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
-  const [showCartMap, setShowCartMap] = useState(false);
-
-  const { locLoading, locError, captureGps } = useGeolocationCapture(isAr, (coords) => {
-    onUpdateDeliveryLocation({
-      ...deliveryLocation,
-      lat: coords.lat,
-      lng: coords.lng,
-      mapsUrl: coords.mapsUrl,
-    });
-  });
+  const [paymentMethod, setPaymentMethod] = useState('card'); // 'card' | 'cash' | 'split'
+  const [splitCash, setSplitCash] = useState('');
+  const [splitCard, setSplitCard] = useState('');
 
   const activeBranch =
     branches.find((b) => b.id === selectedBranchId) || branches[0];
-  const total = cart.reduce((sum, entry) => sum + entry.unitPrice * entry.qty, 0);
+  const deliv = { ...DEFAULT_DELIVERY_SETTINGS, ...(deliverySettings || {}) };
+  const subtotal = cart.reduce((sum, entry) => sum + entry.unitPrice * entry.qty, 0);
+  const appliedDeliveryFee =
+    orderMode === 'delivery' && deliv.deliveryFeeEnabled
+      ? Math.max(0, Number(deliv.deliveryFee) || 0)
+      : 0;
+  const grandTotal = subtotal + appliedDeliveryFee;
+  const minOrderAmount =
+    orderMode === 'delivery' && deliv.minOrderEnabled
+      ? Math.max(0, Number(deliv.minOrderAmount) || 0)
+      : 0;
+  const belowMinOrder = minOrderAmount > 0 && subtotal < minOrderAmount;
+  const remainingForMin = Math.max(0, minOrderAmount - subtotal);
 
   const handleCheckoutWhatsApp = () => {
-    if (cart.length === 0) return;
+    if (cart.length === 0 || belowMinOrder) return;
 
     const lines = [];
     lines.push(isAr ? '🟡 *طلب جديد — مطعم ميم (MEEM)*' : '🟡 *New Order — MEEM Restaurant*');
@@ -742,11 +753,41 @@ export function CartDialog({
       }
     });
 
+    const splitDetailsAr =
+      paymentMethod === 'split' && (splitCash.trim() || splitCard.trim())
+        ? ` (كاش: ${splitCash.trim() || 0} ﷼ | شبكة: ${splitCard.trim() || 0} ﷼)`
+        : '';
+    const splitDetailsEn =
+      paymentMethod === 'split' && (splitCash.trim() || splitCard.trim())
+        ? ` (Cash: ${splitCash.trim() || 0} SAR | Card: ${splitCard.trim() || 0} SAR)`
+        : '';
+    const paymentLabel =
+      paymentMethod === 'cash'
+        ? isAr
+          ? 'كاش (نقداً)'
+          : 'Cash'
+        : paymentMethod === 'split'
+        ? isAr
+          ? `دفع جزئي (كاش + شبكة)${splitDetailsAr}`
+          : `Split Payment (Cash + Card)${splitDetailsEn}`
+        : isAr
+        ? 'شبكة (مدى / بطاقة)'
+        : 'Card (Mada / POS)';
+
     lines.push('');
-    lines.push(isAr ? `💰 *الإجمالي:* ${total} ريال` : `💰 *Total:* ${total} SAR`);
+    lines.push(isAr ? `💳 *طريقة الدفع:* ${paymentLabel}` : `💳 *Payment Method:* ${paymentLabel}`);
+    if (appliedDeliveryFee > 0) {
+      lines.push(
+        isAr
+          ? `🛵 *رسوم التوصيل:* ${appliedDeliveryFee} ريال`
+          : `🛵 *Delivery Fee:* ${appliedDeliveryFee} SAR`
+      );
+    }
+    lines.push(isAr ? `💰 *الإجمالي:* ${grandTotal} ريال` : `💰 *Total:* ${grandTotal} SAR`);
 
     const phone = activeBranch?.whatsapp || '966539550554';
     const url = `https://wa.me/${phone}?text=${encodeURIComponent(lines.join('\n'))}`;
+    onOrderCompleted?.({ cart, grandTotal, orderMode, paymentMethod });
     window.open(url, '_blank', 'noopener,noreferrer');
   };
 
@@ -800,25 +841,46 @@ export function CartDialog({
               <button
                 type="button"
                 onClick={onOpenBranchSelector}
-                className="w-full p-3 rounded-2xl bg-meem-50 border border-meem-200 flex items-center justify-between text-xs font-extrabold text-meem-900"
+                className="w-full p-3.5 rounded-2xl bg-meem-50 border border-meem-200 hover:border-gold-400 flex items-center justify-between gap-3 text-start transition-colors"
               >
-                <span className="flex items-center gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
                   {orderMode === 'delivery' ? (
-                    <Truck className="w-4 h-4 text-gold-600" />
+                    <Truck className="w-4 h-4 text-gold-600 flex-shrink-0" />
                   ) : (
-                    <Store className="w-4 h-4 text-gold-600" />
+                    <Store className="w-4 h-4 text-gold-600 flex-shrink-0" />
                   )}
-                  <span>
-                    {orderMode === 'delivery'
-                      ? isAr
-                        ? 'توصيل الطلب'
-                        : 'Delivery'
-                      : isAr
-                      ? 'استلام من المطعم'
-                      : 'Pickup'}
-                  </span>
-                </span>
-                <span className="text-gold-700 underline">
+                  <div className="min-w-0">
+                    <span className="block text-xs font-black text-meem-950">
+                      {orderMode === 'delivery'
+                        ? isAr
+                          ? 'توصيل الطلب'
+                          : 'Delivery'
+                        : isAr
+                        ? 'استلام من المطعم'
+                        : 'Pickup'}
+                    </span>
+                    {orderMode === 'delivery' && (
+                      <span
+                        className={`block text-[11px] font-bold truncate mt-0.5 ${
+                          deliveryLocation?.address?.trim() || deliveryLocation?.mapsUrl
+                            ? 'text-emerald-700'
+                            : 'text-amber-700'
+                        }`}
+                      >
+                        {deliveryLocation?.address?.trim()
+                          ? deliveryLocation.address.trim()
+                          : deliveryLocation?.mapsUrl
+                          ? isAr
+                            ? 'تم تحديد موقعك على الخريطة ✓'
+                            : 'Location set on map ✓'
+                          : isAr
+                          ? 'اضغط لتحديد موقع التوصيل'
+                          : 'Tap to set delivery location'}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <span className="text-xs font-black text-gold-700 underline flex-shrink-0">
                   {isAr ? 'تغيير' : 'Change'}
                 </span>
               </button>
@@ -881,12 +943,9 @@ export function CartDialog({
                 ))}
               </div>
 
-              {/* Customer Details + GPS Location */}
-              <div className="space-y-2.5 pt-2 border-t border-meem-200">
-                <p className="text-xs font-black text-meem-900">
-                  {isAr ? 'بيانات الطلب' : 'Customer Info'}
-                </p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {/* Customer Details + Payment Method */}
+              <div className="space-y-3 pt-2 border-t border-meem-200">
+                <div className="grid grid-cols-2 gap-2">
                   <input
                     type="text"
                     value={customerName}
@@ -902,110 +961,120 @@ export function CartDialog({
                     className="px-3.5 py-2.5 rounded-xl bg-meem-50 border border-meem-200 text-xs font-bold focus:outline-none focus:border-gold-500"
                   />
                 </div>
-                {orderMode === 'delivery' && (
-                  <div className="space-y-2">
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={captureGps}
-                        disabled={locLoading}
-                        className="py-2.5 px-3 rounded-xl bg-gold-400/20 hover:bg-gold-400/35 border border-gold-400 text-meem-950 font-black text-xs flex items-center justify-center gap-1.5 transition-colors"
-                      >
-                        {locLoading ? (
-                          <Loader2 className="w-4 h-4 animate-spin flex-shrink-0" />
-                        ) : (
-                          <LocateFixed className="w-4 h-4 text-gold-700 flex-shrink-0" />
-                        )}
-                        <span>
-                          {deliveryLocation?.mapsUrl
-                            ? isAr
-                              ? 'تحديث GPS ✓'
-                              : 'Update GPS ✓'
-                            : isAr
-                            ? 'موقعي الحالي (GPS)'
-                            : 'Current GPS'}
-                        </span>
-                      </button>
 
-                      <button
-                        type="button"
-                        onClick={() => setShowCartMap((v) => !v)}
-                        className={`py-2.5 px-3 rounded-xl border font-black text-xs flex items-center justify-center gap-1.5 transition-colors ${
-                          showCartMap
-                            ? 'bg-meem-950 text-gold-400 border-meem-950'
-                            : 'bg-meem-50 hover:bg-meem-100 text-meem-950 border-meem-300'
-                        }`}
-                      >
-                        <MapIcon className="w-4 h-4 flex-shrink-0" />
-                        <span>{isAr ? 'اختيار من الخريطة' : 'Pick on Map'}</span>
-                      </button>
-                    </div>
-
-                    {showCartMap && (
-                      <MapLocationPicker
-                        lat={deliveryLocation?.lat}
-                        lng={deliveryLocation?.lng}
-                        isAr={isAr}
-                        onSelectCoordinates={(coords) =>
-                          onUpdateDeliveryLocation({
-                            ...deliveryLocation,
-                            lat: coords.lat,
-                            lng: coords.lng,
-                            mapsUrl: coords.mapsUrl,
-                          })
-                        }
-                      />
-                    )}
-
-                    {deliveryLocation?.mapsUrl && (
-                      <div className="p-2 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between text-[11px] font-bold text-emerald-800">
-                        <span className="flex items-center gap-1.5">
-                          <Check className="w-3.5 h-3.5" />
-                          <span>{isAr ? 'سيتم إرفاق رابط موقعك في الواتساب' : 'Map link will be sent on WhatsApp'}</span>
-                        </span>
-                        <a
-                          href={deliveryLocation.mapsUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="underline"
-                        >
-                          {isAr ? 'عرض' : 'View'}
-                        </a>
+                {/* Payment Method (شبكة / كاش / جزئي) */}
+                <div className="space-y-2">
+                  <p className="text-xs font-black text-meem-900">
+                    {isAr ? 'طريقة الدفع' : 'Payment Method'}
+                  </p>
+                  <div className="grid grid-cols-3 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setPaymentMethod('card')}
+                      className={`py-2.5 px-2 rounded-xl border font-black text-xs flex flex-col items-center justify-center gap-1 transition-all ${
+                        paymentMethod === 'card'
+                          ? 'bg-meem-950 text-gold-400 border-meem-950 shadow-sm'
+                          : 'bg-meem-50 text-meem-800 border-meem-200 hover:border-meem-400'
+                      }`}
+                    >
+                      <CreditCard className="w-4 h-4" />
+                      <span>{isAr ? 'شبكة' : 'Card'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPaymentMethod('cash')}
+                      className={`py-2.5 px-2 rounded-xl border font-black text-xs flex flex-col items-center justify-center gap-1 transition-all ${
+                        paymentMethod === 'cash'
+                          ? 'bg-meem-950 text-gold-400 border-meem-950 shadow-sm'
+                          : 'bg-meem-50 text-meem-800 border-meem-200 hover:border-meem-400'
+                      }`}
+                    >
+                      <Banknote className="w-4 h-4" />
+                      <span>{isAr ? 'كاش' : 'Cash'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPaymentMethod('split')}
+                      className={`py-2.5 px-2 rounded-xl border font-black text-xs flex flex-col items-center justify-center gap-1 transition-all ${
+                        paymentMethod === 'split'
+                          ? 'bg-meem-950 text-gold-400 border-meem-950 shadow-sm'
+                          : 'bg-meem-50 text-meem-800 border-meem-200 hover:border-meem-400'
+                      }`}
+                    >
+                      <div className="flex items-center gap-1">
+                        <Banknote className="w-3.5 h-3.5" />
+                        <CreditCard className="w-3.5 h-3.5" />
                       </div>
-                    )}
-
-                    {locError && <p className="text-[11px] font-bold text-red-600">{locError}</p>}
-                    <input
-                      type="text"
-                      value={deliveryLocation?.address || ''}
-                      onChange={(e) =>
-                        onUpdateDeliveryLocation({
-                          ...deliveryLocation,
-                          address: e.target.value,
-                        })
-                      }
-                      placeholder={isAr ? 'الحي / عنوان التوصيل' : 'Neighborhood / Delivery address'}
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-meem-50 border border-meem-200 text-xs font-bold focus:outline-none focus:border-gold-500"
-                    />
+                      <span>{isAr ? 'جزئي (كاش+شبكة)' : 'Split'}</span>
+                    </button>
                   </div>
-                )}
+
+                  {paymentMethod === 'split' && (
+                    <div className="grid grid-cols-2 gap-2 pt-1">
+                      <input
+                        type="number"
+                        min="0"
+                        step="1"
+                        value={splitCash}
+                        onChange={(e) => setSplitCash(e.target.value)}
+                        placeholder={isAr ? 'مبلغ الكاش (اختياري)' : 'Cash amount (opt)'}
+                        className="px-3 py-2 rounded-xl bg-meem-50 border border-meem-200 text-xs font-bold focus:outline-none focus:border-gold-500"
+                      />
+                      <input
+                        type="number"
+                        min="0"
+                        step="1"
+                        value={splitCard}
+                        onChange={(e) => setSplitCard(e.target.value)}
+                        placeholder={isAr ? 'مبلغ الشبكة (اختياري)' : 'Card amount (opt)'}
+                        className="px-3 py-2 rounded-xl bg-meem-50 border border-meem-200 text-xs font-bold focus:outline-none focus:border-gold-500"
+                      />
+                    </div>
+                  )}
+                </div>
               </div>
             </>
           )}
         </div>
 
         {cart.length > 0 && (
-          <div className="p-4 sm:p-5 border-t border-meem-200 bg-meem-50 space-y-3">
+          <div className="p-4 sm:p-5 border-t border-meem-200 bg-meem-50 space-y-2.5">
+            {belowMinOrder && (
+              <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs font-extrabold text-center">
+                {isAr
+                  ? `الحد الأدنى لطلبات التوصيل ${minOrderAmount} ﷼ — أضف أصنافاً بقيمة ${remainingForMin} ﷼ أو اختر الاستلام من المطعم.`
+                  : `Minimum delivery order is ${minOrderAmount} SAR — add ${remainingForMin} SAR more or switch to Store Pickup.`}
+              </div>
+            )}
+
+            {appliedDeliveryFee > 0 && (
+              <div className="space-y-1 text-xs font-bold text-meem-600">
+                <div className="flex items-center justify-between">
+                  <span>{isAr ? 'المجموع الفرعي' : 'Subtotal'}</span>
+                  <span>
+                    {subtotal} {isAr ? '﷼' : 'SAR'}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span>{isAr ? 'تكلفة التوصيل' : 'Delivery Fee'}</span>
+                  <span>
+                    {appliedDeliveryFee} {isAr ? '﷼' : 'SAR'}
+                  </span>
+                </div>
+              </div>
+            )}
+
             <div className="flex items-center justify-between font-black text-base text-meem-950">
               <span>{isAr ? 'الإجمالي' : 'Total'}</span>
               <span>
-                {total} {isAr ? '﷼' : 'SAR'}
+                {grandTotal} {isAr ? '﷼' : 'SAR'}
               </span>
             </div>
             <button
               type="button"
+              disabled={belowMinOrder}
               onClick={handleCheckoutWhatsApp}
-              className="w-full py-3.5 px-5 rounded-2xl bg-meem-950 hover:bg-meem-900 text-gold-400 font-black text-sm flex items-center justify-center gap-2 shadow-dark transition-all"
+              className="w-full py-3.5 px-5 rounded-2xl bg-meem-950 hover:bg-meem-900 text-gold-400 font-black text-sm flex items-center justify-center gap-2 shadow-dark transition-all disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <MessageCircle className="w-5 h-5" />
               <span>{isAr ? 'إرسال الطلب عبر واتساب' : 'Send Order via WhatsApp'}</span>

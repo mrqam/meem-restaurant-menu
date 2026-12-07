@@ -59,11 +59,12 @@ export default function MapLocationPicker({ lat, lng, isAr, onSelectCoordinates 
     markerRef.current = marker;
 
     // Fix Leaflet tile sizing inside <dialog>
-    setTimeout(() => {
-      map.invalidateSize();
-    }, 150);
+    const t1 = setTimeout(() => map.invalidateSize(), 150);
+    const t2 = setTimeout(() => map.invalidateSize(), 350);
 
     return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
       map.remove();
       mapRef.current = null;
       markerRef.current = null;
@@ -75,6 +76,7 @@ export default function MapLocationPicker({ lat, lng, isAr, onSelectCoordinates 
       const target = [Number(lat), Number(lng)];
       markerRef.current.setLatLng(target);
       mapRef.current.setView(target, Math.max(mapRef.current.getZoom(), 15));
+      mapRef.current.invalidateSize();
     }
   }, [lat, lng]);
 

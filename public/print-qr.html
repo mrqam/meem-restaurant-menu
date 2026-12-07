@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>طباعة باركود منيو مطعم ميم | MEEM QR</title>
+    <style>
+      @font-face {
+        font-family: 'Thmanyah Sans';
+        src: url('./fonts/thmanyah-sans-Bold.woff2') format('woff2');
+        font-weight: 700;
+      }
+      @font-face {
+        font-family: 'Thmanyah Sans';
+        src: url('./fonts/thmanyah-sans-Black.woff2') format('woff2');
+        font-weight: 900;
+      }
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+      body {
+        font-family: 'Thmanyah Sans', system-ui, sans-serif;
+        background: #18181b;
+        color: #ffffff;
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        gap: 20px;
+      }
+      .print-actions {
+        display: flex;
+        gap: 12px;
+      }
+      .btn {
+        background: #facc15;
+        color: #0b0b0d;
+        border: none;
+        padding: 12px 24px;
+        border-radius: 14px;
+        font-family: inherit;
+        font-weight: 900;
+        font-size: 14px;
+        cursor: pointer;
+        text-decoration: none;
+      }
+      .btn-secondary {
+        background: #27272a;
+        color: #ffffff;
+      }
+      .card {
+        width: 148mm;
+        min-height: 210mm;
+        background: #0b0b0d;
+        border: 4px solid #facc15;
+        border-radius: 28px;
+        padding: 28px 24px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: space-between;
+        text-align: center;
+        background-image:
+          linear-gradient(to right, rgba(250, 204, 21, 0.05) 1px, transparent 1px),
+          linear-gradient(to bottom, rgba(250, 204, 21, 0.05) 1px, transparent 1px);
+        background-size: 28px 28px;
+      }
+      .logo {
+        width: 150px;
+        height: 124px;
+      }
+      .title {
+        font-size: 28px;
+        font-weight: 900;
+        color: #facc15;
+        margin-top: 6px;
+      }
+      .subtitle {
+        font-size: 15px;
+        font-weight: 700;
+        color: #e4e4e7;
+        margin-top: 4px;
+      }
+      .qr-wrap {
+        background: #ffffff;
+        border: 5px solid #facc15;
+        border-radius: 26px;
+        padding: 18px;
+        margin: 18px 0;
+        box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+      }
+      .qr-wrap img {
+        width: 260px;
+        height: 260px;
+        display: block;
+      }
+      .scan-pill {
+        background: #facc15;
+        color: #0b0b0d;
+        font-weight: 900;
+        font-size: 19px;
+        padding: 12px 28px;
+        border-radius: 999px;
+        margin-bottom: 12px;
+      }
+      .meta {
+        font-size: 13px;
+        font-weight: 700;
+        color: #a1a1aa;
+        line-height: 1.8;
+      }
+      .meta strong {
+        color: #facc15;
+      }
+      @media print {
+        body {
+          background: #ffffff;
+          padding: 0;
+        }
+        .print-actions {
+          display: none;
+        }
+        .card {
+          -webkit-print-color-adjust: exact;
+          print-color-adjust: exact;
+          box-shadow: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="print-actions">
+      <button class="btn" onclick="window.print()">طباعة / حفظ كـ PDF</button>
+      <a class="btn btn-secondary" href="./meem-print-stand.png" download="meem-print-stand.png">تحميل صورة الطباعة (PNG)</a>
+      <a class="btn btn-secondary" href="./meem-qr.png" download="meem-qr.png">تحميل الكود فقط (QR)</a>
+    </div>
+
+    <div class="card">
+      <div>
+        <img src="./logo.svg" alt="MEEM Logo" class="logo" />
+        <h1 class="title">مطعم ميم | MEEM</h1>
+        <p class="subtitle">المنيو الإلكتروني الرسمي • اطلب من طاولتك بسهولة</p>
+      </div>
+
+      <div class="qr-wrap">
+        <img src="./meem-qr.png" alt="QR Code — MEEM Menu" />
+      </div>
+
+      <div>
+        <div class="scan-pill">امسح الكود لتصفح المنيو والطلب</div>
+        <div class="meta">
+          <div>بيتزا • شاورما • برجر • كودو • بروستد • فطائر</div>
+          <div>هاتف الطلبات: <strong dir="ltr">0539 550 554</strong> &nbsp;|&nbsp; TikTok &amp; Snapchat: <strong>@meem.sa00</strong></div>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

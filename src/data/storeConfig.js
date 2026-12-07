@@ -11,6 +11,32 @@ export const DEFAULT_THEME = {
   cardBg: '#FFFFFF', // Pure White Cards
 };
 
+export const DEFAULT_APPEARANCE = {
+  appearanceVersion: 2,
+  menuLayout: 'list', // 'list' (horizontal cards) | 'grid' (2-col vertical cards)
+  cardRadius: 'rounded', // 'sharp' | 'rounded' | 'pill'
+  showPromoCarousel: false, // hidden by default, toggleable in admin
+  showCategoriesGrid: true,
+  showFeaturedSection: true,
+  showBranchSection: true,
+  showHeroShowcaseCard: true,
+  showSplashScreen: true,
+  heroBgStyle: 'grid', // 'solid' | 'grid' | 'dots' | 'gradient'
+  pageBgPattern: 'plain', // 'plain' | 'soft-dots' | 'soft-grid'
+  homeSectionsOrder: ['promo', 'categories', 'featured', 'branch'],
+  heroBadgeAr: 'مفتوح الآن • تحضير طازج يومياً',
+  heroTitleAr: 'نكهة ميم، على أصولها كل يوم',
+  heroSubAr:
+    'بيتزا طازجة بحجمين، شاورما على الصاج، برجر كرسبي، كودو، بروستد وفطائر ساخنة — اطلب وجبتك المفضلة الآن بخطوات بسيطة.',
+};
+
+export const DEFAULT_DELIVERY_SETTINGS = {
+  minOrderEnabled: false,
+  minOrderAmount: 25,
+  deliveryFeeEnabled: false,
+  deliveryFee: 5,
+};
+
 export const THEME_PRESETS = [
   {
     id: 'meem-black-gold',
@@ -47,6 +73,24 @@ export const THEME_PRESETS = [
     accent: '#FDE047',
     pageBg: '#141418',
     cardBg: '#1E1E24',
+  },
+  {
+    id: 'royal-emerald',
+    nameAr: 'أخضر ملكي وذهبي',
+    nameEn: 'Royal Emerald & Gold',
+    primary: '#0F291E',
+    accent: '#FACC15',
+    pageBg: '#F4F7F5',
+    cardBg: '#FFFFFF',
+  },
+  {
+    id: 'burgundy-gold',
+    nameAr: 'عنابي فاخر وذهبي',
+    nameEn: 'Luxury Burgundy & Gold',
+    primary: '#3B0D16',
+    accent: '#FACC15',
+    pageBg: '#FAF6F6',
+    cardBg: '#FFFFFF',
   },
 ];
 
@@ -120,6 +164,13 @@ export function getInitialStoreConfig() {
     available: item.available !== false,
   }));
   const defaultBranches = BRANCHES.map((b) => ({ ...b }));
+  const normalizeItem = (item) => ({
+    ...item,
+    image:
+      typeof item.image === 'string' && item.image.startsWith('./images/')
+        ? item.image.replace('./images/', '/images/')
+        : item.image,
+  });
 
   try {
     const raw = localStorage.getItem(STORE_CONFIG_KEY);
@@ -128,17 +179,50 @@ export function getInitialStoreConfig() {
         items: defaultItems,
         branches: defaultBranches,
         theme: { ...DEFAULT_THEME },
+        appearance: { ...DEFAULT_APPEARANCE },
+        deliverySettings: { ...DEFAULT_DELIVERY_SETTINGS },
         adminPassword: DEFAULT_ADMIN_PASSWORD,
       };
     }
     const parsed = JSON.parse(raw);
+    const savedApp = parsed.appearance || {};
+    const validSections = DEFAULT_APPEARANCE.homeSectionsOrder;
+    const rawOrder = Array.isArray(savedApp.homeSectionsOrder)
+      ? savedApp.homeSectionsOrder.filter((id) => validSections.includes(id))
+      : [];
+    const normalizedOrder = [
+      ...new Set([...rawOrder, ...validSections]),
+    ];
+    const migratedAppearance =
+      (savedApp.appearanceVersion || 1) < 2
+        ? {
+            ...DEFAULT_APPEARANCE,
+            ...savedApp,
+            showPromoCarousel: false,
+            homeSectionsOrder: normalizedOrder,
+            appearanceVersion: 2,
+          }
+        : {
+            ...DEFAULT_APPEARANCE,
+            ...savedApp,
+            homeSectionsOrder: normalizedOrder,
+          };
+
     return {
-      items: Array.isArray(parsed.items) && parsed.items.length > 0 ? parsed.items : defaultItems,
+      items:
+        Array.isArray(parsed.items) && parsed.items.length > 0
+          ? parsed.items.map(normalizeItem)
+          : defaultItems,
       branches:
         Array.isArray(parsed.branches) && parsed.branches.length > 0
           ? parsed.branches
           : defaultBranches,
       theme: { ...DEFAULT_THEME, ...(parsed.theme || {}) },
+      appearance: migratedAppearance,
+      deliverySettings: {
+        ...DEFAULT_DELIVERY_SETTINGS,
+        ...(parsed.deliverySettings || {}),
+      },
       adminPassword:
         typeof parsed.adminPassword === 'string' && parsed.adminPassword.length > 0
           ? parsed.adminPassword
@@ -149,6 +233,8 @@ export function getInitialStoreConfig() {
       items: defaultItems,
       branches: defaultBranches,
       theme: { ...DEFAULT_THEME },
+      appearance: { ...DEFAULT_APPEARANCE },
+      deliverySettings: { ...DEFAULT_DELIVERY_SETTINGS },
       adminPassword: DEFAULT_ADMIN_PASSWORD,
     };
   }

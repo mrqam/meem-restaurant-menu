@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ShoppingBag, Check } from 'lucide-react';
 import ShowcaseHome from './components/ShowcaseHome';
 import OrderMenuView from './components/OrderMenuView';
@@ -12,11 +12,26 @@ import {
 } from './components/NativeModals';
 import {
   STORE_CONFIG_KEY,
+  DEFAULT_THEME,
+  DEFAULT_APPEARANCE,
+  DEFAULT_DELIVERY_SETTINGS,
   applyThemeToDocument,
   getInitialStoreConfig,
 } from './data/storeConfig';
+import {
+  API_BASE,
+  trackVisit,
+  trackMenuOpen,
+  trackProductView,
+  trackAddToCart,
+  trackCartOpen,
+  trackCartAbandoned,
+  trackOrderCompleted,
+} from './data/analytics';
 
 const CART_STORAGE_KEY = 'meem_cart_v1';
+const LOCATION_STORAGE_KEY = 'meem_delivery_location_v1';
+const LOCATION_PROMPTED_SESSION_KEY = 'meem_location_prompted_v1';
 
 export default function App() {
   const [lang, setLang] = useState('ar');
@@ -28,18 +43,24 @@ export default function App() {
   };
 
   const [view, setView] = useState(() => (isAdminRoute() ? 'admin' : 'home'));
-  const [showSplash, setShowSplash] = useState(() => !isAdminRoute());
+  const [storeConfig, setStoreConfig] = useState(() => getInitialStoreConfig());
+  const [showSplash, setShowSplash] = useState(
+    () => !isAdminRoute() && storeConfig.appearance?.showSplashScreen !== false
+  );
   const [activeCategory, setActiveCategory] = useState('all');
   const [selectedItem, setSelectedItem] = useState(null);
-  const [storeConfig, setStoreConfig] = useState(() => getInitialStoreConfig());
   const [isLightPrimary, setIsLightPrimary] = useState(false);
   const [selectedBranchId, setSelectedBranchId] = useState('main-branch');
   const [orderMode, setOrderMode] = useState('delivery'); // 'delivery' | 'pickup'
-  const [deliveryLocation, setDeliveryLocation] = useState({
-    lat: null,
-    lng: null,
-    mapsUrl: '',
-    address: '',
+  const [deliveryLocation, setDeliveryLocation] = useState(() => {
+    try {
+      const saved = localStorage.getItem(LOCATION_STORAGE_KEY);
+      return saved
+        ? JSON.parse(saved)
+        : { lat: null, lng: null, mapsUrl: '', address: '' };
+    } catch {
+      return { lat: null, lng: null, mapsUrl: '', address: '' };
+    }
   });
   const [isBranchModalOpen, setIsBranchModalOpen] = useState(false);
   const [isMobileNavOpen, setIsMobileNavOpen] = useState(false);
@@ -81,6 +102,85 @@ export default function App() {
   }, [cart]);
 
   useEffect(() => {
+    try {
+      localStorage.setItem(LOCATION_STORAGE_KEY, JSON.stringify(deliveryLocation));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [deliveryLocation]);
+
+  useEffect(() => {
+    if (view === 'admin' || showSplash) return;
+    try {
+      if (!sessionStorage.getItem(LOCATION_PROMPTED_SESSION_KEY)) {
+        sessionStorage.setItem(LOCATION_PROMPTED_SESSION_KEY, '1');
+        setIsBranchModalOpen(true);
+      }
+    } catch {
+      // ignore sessionStorage errors
+    }
+  }, [view, showSplash]);
+
+  const cartRef = useRef(cart);
+  useEffect(() => {
+    cartRef.current = cart;
+  }, [cart]);
+
+  useEffect(() => {
+    if (view !== 'admin') {
+      trackVisit();
+    }
+  }, [view]);
+
+  useEffect(() => {
+    let active = true;
+    fetch(`${API_BASE}/api/config`, { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !data?.config) return;
+        const srv = data.config;
+        setStoreConfig((prev) => ({
+          ...prev,
+          items: Array.isArray(srv.items) && srv.items.length > 0 ? srv.items : prev.items,
+          branches:
+            Array.isArray(srv.branches) && srv.branches.length > 0 ? srv.branches : prev.branches,
+          theme: srv.theme ? { ...DEFAULT_THEME, ...srv.theme } : prev.theme,
+          appearance: srv.appearance
+            ? { ...DEFAULT_APPEARANCE, ...srv.appearance }
+            : prev.appearance,
+          deliverySettings: srv.deliverySettings
+            ? { ...DEFAULT_DELIVERY_SETTINGS, ...srv.deliverySettings }
+            : prev.deliverySettings,
+          adminPassword:
+            typeof srv.adminPassword === 'string' && srv.adminPassword.length > 0
+              ? srv.adminPassword
+              : prev.adminPassword,
+        }));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const handleUnload = () => {
+      if (view !== 'admin' && cartRef.current.length > 0) {
+        trackCartAbandoned(cartRef.current, true);
+      }
+    };
+    const handleVis = () => {
+      if (document.visibilityState === 'hidden') handleUnload();
+    };
+    window.addEventListener('beforeunload', handleUnload);
+    document.addEventListener('visibilitychange', handleVis);
+    return () => {
+      window.removeEventListener('beforeunload', handleUnload);
+      document.removeEventListener('visibilitychange', handleVis);
+    };
+  }, [view]);
+
+  useEffect(() => {
     if (!toastText) return undefined;
     const t = setTimeout(() => setToastText(''), 2400);
     return () => clearTimeout(t);
@@ -92,13 +192,12 @@ export default function App() {
 
   const handleAddToCart = (entry) => {
     const cartKey = `${entry.id}__${entry.variantLabelAr}__${entry.option}__${entry.notes}`;
-    setCart((prev) => {
-      const existing = prev.find((p) => p.cartKey === cartKey);
-      if (existing) {
-        return prev.map((p) => (p.cartKey === cartKey ? { ...p, qty: p.qty + entry.qty } : p));
-      }
-      return [...prev, { ...entry, cartKey }];
-    });
+    const existing = cart.find((p) => p.cartKey === cartKey);
+    const nextCart = existing
+      ? cart.map((p) => (p.cartKey === cartKey ? { ...p, qty: p.qty + entry.qty } : p))
+      : [...cart, { ...entry, cartKey }];
+    setCart(nextCart);
+    trackAddToCart(entry, nextCart);
     setToastText(
       isAr ? `تمت إضافة "${entry.nameAr}" إلى السلة` : `Added "${entry.nameEn}" to cart`
     );
@@ -121,19 +220,51 @@ export default function App() {
   };
 
   const handleOpenOrderMenu = (categoryId = 'all') => {
+    trackMenuOpen();
     setActiveCategory(categoryId);
     setView('menu');
     window.scrollTo({ top: 0, behavior: 'instant' });
   };
 
+  const handleSelectItem = (item) => {
+    if (item) trackProductView(item);
+    setSelectedItem(item);
+  };
+
+  const handleOpenCart = () => {
+    trackCartOpen();
+    setIsCartOpen(true);
+  };
+
   const handleBackHome = () => {
     setView('home');
+    if (window.location.pathname !== '/' || window.location.hash || window.location.search) {
+      window.history.pushState({}, '', '/');
+    }
     window.scrollTo({ top: 0, behavior: 'instant' });
+  };
+
+  const saveConfigToServer = (cfg) => {
+    fetch(`${API_BASE}/api/config`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ config: cfg }),
+    }).catch(() => {});
+  };
+
+  const updateAndSyncConfig = (updater) => {
+    setStoreConfig((prev) => {
+      const next = typeof updater === 'function' ? updater(prev) : updater;
+      saveConfigToServer(next);
+      return next;
+    });
   };
 
   const handleResetStoreConfig = () => {
     localStorage.removeItem(STORE_CONFIG_KEY);
-    setStoreConfig(getInitialStoreConfig());
+    const fresh = getInitialStoreConfig();
+    setStoreConfig(fresh);
+    saveConfigToServer(fresh);
   };
 
   return (
@@ -146,11 +277,21 @@ export default function App() {
           items={storeConfig.items}
           branches={storeConfig.branches}
           theme={storeConfig.theme}
+          appearance={storeConfig.appearance}
+          deliverySettings={storeConfig.deliverySettings}
           adminPassword={storeConfig.adminPassword}
-          onSaveItems={(items) => setStoreConfig((prev) => ({ ...prev, items }))}
-          onSaveBranches={(branches) => setStoreConfig((prev) => ({ ...prev, branches }))}
-          onSaveTheme={(theme) => setStoreConfig((prev) => ({ ...prev, theme }))}
-          onSavePassword={(adminPassword) => setStoreConfig((prev) => ({ ...prev, adminPassword }))}
+          onSaveItems={(items) => updateAndSyncConfig((prev) => ({ ...prev, items }))}
+          onSaveBranches={(branches) => updateAndSyncConfig((prev) => ({ ...prev, branches }))}
+          onSaveTheme={(theme) => updateAndSyncConfig((prev) => ({ ...prev, theme }))}
+          onSaveAppearance={(appearance) =>
+            updateAndSyncConfig((prev) => ({ ...prev, appearance }))
+          }
+          onSaveDeliverySettings={(deliverySettings) =>
+            updateAndSyncConfig((prev) => ({ ...prev, deliverySettings }))
+          }
+          onSavePassword={(adminPassword) =>
+            updateAndSyncConfig((prev) => ({ ...prev, adminPassword }))
+          }
           onResetAll={handleResetStoreConfig}
           onBackToStore={handleBackHome}
         />
@@ -161,13 +302,14 @@ export default function App() {
           isLightPrimary={isLightPrimary}
           items={storeConfig.items}
           branches={storeConfig.branches}
+          appearance={storeConfig.appearance}
           onToggleLang={() => setLang(isAr ? 'en' : 'ar')}
           onOpenOrderMenu={handleOpenOrderMenu}
-          onSelectItem={setSelectedItem}
+          onSelectItem={handleSelectItem}
           onOpenBranchSelector={() => setIsBranchModalOpen(true)}
           onOpenMobileNav={() => setIsMobileNavOpen(true)}
           cartCount={cartCount}
-          onOpenCart={() => setIsCartOpen(true)}
+          onOpenCart={handleOpenCart}
         />
       ) : (
         <OrderMenuView
@@ -175,16 +317,17 @@ export default function App() {
           isLightPrimary={isLightPrimary}
           items={storeConfig.items}
           branches={storeConfig.branches}
+          appearance={storeConfig.appearance}
           activeCategory={activeCategory}
           onSelectCategory={setActiveCategory}
           selectedBranchId={selectedBranchId}
           orderMode={orderMode}
           deliveryLocation={deliveryLocation}
           onOpenBranchSelector={() => setIsBranchModalOpen(true)}
-          onSelectItem={setSelectedItem}
+          onSelectItem={handleSelectItem}
           onBackHome={handleBackHome}
           cartCount={cartCount}
-          onOpenCart={() => setIsCartOpen(true)}
+          onOpenCart={handleOpenCart}
         />
       )}
 
@@ -193,7 +336,7 @@ export default function App() {
         <div className="fixed bottom-4 left-4 right-4 z-40 max-w-md mx-auto pointer-events-none">
           <button
             type="button"
-            onClick={() => setIsCartOpen(true)}
+            onClick={handleOpenCart}
             className="pointer-events-auto w-full py-3.5 px-4 rounded-2xl bg-meem-950 hover:bg-meem-900 text-white border border-gold-400/40 shadow-dark flex items-center justify-between gap-3 transition-transform active:scale-[0.99]"
           >
             <span className="flex items-center gap-2.5">
@@ -237,10 +380,18 @@ export default function App() {
         selectedBranchId={selectedBranchId}
         orderMode={orderMode}
         deliveryLocation={deliveryLocation}
+        deliverySettings={storeConfig.deliverySettings}
         onUpdateDeliveryLocation={setDeliveryLocation}
         onSelectBranch={setSelectedBranchId}
         onSelectOrderMode={setOrderMode}
-        onClose={() => setIsBranchModalOpen(false)}
+        onClose={() => {
+          try {
+            sessionStorage.setItem(LOCATION_PROMPTED_SESSION_KEY, '1');
+          } catch {
+            // ignore
+          }
+          setIsBranchModalOpen(false);
+        }}
       />
 
       <MobileNavDialog
@@ -262,15 +413,22 @@ export default function App() {
         selectedBranchId={selectedBranchId}
         orderMode={orderMode}
         deliveryLocation={deliveryLocation}
+        deliverySettings={storeConfig.deliverySettings}
         onUpdateDeliveryLocation={setDeliveryLocation}
         onUpdateQty={handleUpdateCartQty}
         onRemoveItem={handleRemoveCartItem}
         onClearCart={handleClearCart}
+        onOrderCompleted={(payload) => trackOrderCompleted(payload)}
         onOpenBranchSelector={() => {
           setIsCartOpen(false);
           setIsBranchModalOpen(true);
         }}
-        onClose={() => setIsCartOpen(false)}
+        onClose={() => {
+          if (cart.length > 0) {
+            trackCartAbandoned(cart);
+          }
+          setIsCartOpen(false);
+        }}
       />
     </div>
   );

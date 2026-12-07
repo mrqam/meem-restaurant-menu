@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   Plus,
@@ -16,14 +16,30 @@ import {
   Lock,
   Eye,
   EyeOff,
+  LayoutGrid,
+  List,
+  ChevronUp,
+  ChevronDown,
+  Truck,
+  BarChart3,
+  TrendingUp,
+  ShoppingCart,
+  AlertTriangle,
+  Image as ImageIcon,
 } from 'lucide-react';
 import { CATEGORIES } from '../data/menuData';
 import {
   DEFAULT_ADMIN_PASSWORD,
+  DEFAULT_APPEARANCE,
+  DEFAULT_DELIVERY_SETTINGS,
   DEFAULT_THEME,
   THEME_PRESETS,
-  isColorLight,
 } from '../data/storeConfig';
+import {
+  fetchServerAnalytics,
+  getAnalytics,
+  resetServerAnalytics,
+} from '../data/analytics';
 import MeemLogo from './MeemLogo';
 
 function compressImageFile(file, maxDim = 520) {
@@ -52,20 +68,38 @@ function compressImageFile(file, maxDim = 520) {
 
 const EDITABLE_CATEGORIES = CATEGORIES.filter((c) => c.id !== 'all' && c.id !== 'featured');
 
+const ADMIN_SESSION_KEY = 'meem_admin_session_v1';
+const SESSION_DURATION_MS = 24 * 60 * 60 * 1000; // 24 hours
+
 export default function AdminDashboard({
   isAr,
   items,
   branches,
   theme,
+  appearance,
+  deliverySettings,
   adminPassword,
   onSaveItems,
   onSaveBranches,
   onSaveTheme,
+  onSaveAppearance,
+  onSaveDeliverySettings,
   onSavePassword,
   onResetAll,
   onBackToStore,
 }) {
-  const [unlocked, setUnlocked] = useState(false);
+  const uiAppearance = { ...DEFAULT_APPEARANCE, ...(appearance || {}) };
+  const uiDelivery = { ...DEFAULT_DELIVERY_SETTINGS, ...(deliverySettings || {}) };
+  const [unlocked, setUnlocked] = useState(() => {
+    try {
+      const raw = localStorage.getItem(ADMIN_SESSION_KEY);
+      if (!raw) return false;
+      const parsed = JSON.parse(raw);
+      return Number(parsed?.expiresAt) > Date.now();
+    } catch {
+      return false;
+    }
+  });
   const [passInput, setPassInput] = useState('');
   const [passError, setPassError] = useState(false);
   const [showPass, setShowPass] = useState(false);
@@ -85,6 +119,22 @@ export default function AdminDashboard({
   const [importText, setImportText] = useState('');
   const [backupMsg, setBackupMsg] = useState('');
   const [confirmReset, setConfirmReset] = useState(false);
+  const [analyticsData, setAnalyticsData] = useState(() => getAnalytics());
+  const [analyticsLoading, setAnalyticsLoading] = useState(false);
+  const [confirmResetStats, setConfirmResetStats] = useState(false);
+
+  const loadAnalyticsFromServer = async () => {
+    setAnalyticsLoading(true);
+    const fresh = await fetchServerAnalytics();
+    setAnalyticsData(fresh);
+    setAnalyticsLoading(false);
+  };
+
+  useEffect(() => {
+    if (unlocked && tab === 'analytics') {
+      loadAnalyticsFromServer();
+    }
+  }, [unlocked, tab]);
 
   const handleUnlock = (e) => {
     e.preventDefault();
@@ -92,9 +142,23 @@ export default function AdminDashboard({
     if (passInput === expected) {
       setUnlocked(true);
       setPassError(false);
+      try {
+        localStorage.setItem(
+          ADMIN_SESSION_KEY,
+          JSON.stringify({ expiresAt: Date.now() + SESSION_DURATION_MS })
+        );
+      } catch {
+        // ignore
+      }
     } else {
       setPassError(true);
     }
+  };
+
+  const handleLock = () => {
+    localStorage.removeItem(ADMIN_SESSION_KEY);
+    setUnlocked(false);
+    setPassInput('');
   };
 
   const filteredItems = useMemo(() => {
@@ -129,16 +193,24 @@ export default function AdminDashboard({
   const handleSaveProductForm = (e) => {
     e.preventDefault();
     if (!editingItem || !editingItem.nameAr.trim()) return;
-    const priceNum = Number(editingItem.price) || 0;
+    const fallbackPrice = Number(editingItem.price) || 0;
+    const rawVariants =
+      Array.isArray(editingItem.variants) && editingItem.variants.length > 0
+        ? editingItem.variants
+        : [{ labelAr: 'حجم قياسي', labelEn: 'Standard', price: fallbackPrice }];
+
+    const cleanedVariants = rawVariants.map((v) => ({
+      labelAr: (v.labelAr || '').trim() || 'حجم قياسي',
+      labelEn: (v.labelEn || '').trim() || (v.labelAr || '').trim() || 'Standard',
+      price: Math.max(0, Number(v.price) || 0),
+      ...(v.image ? { image: v.image } : {}),
+    }));
+
+    const minPrice = Math.min(...cleanedVariants.map((v) => v.price));
     const cleaned = {
       ...editingItem,
-      price: priceNum,
-      variants:
-        editingItem.variants && editingItem.variants.length > 0
-          ? editingItem.variants.map((v, idx) =>
-              idx === 0 && editingItem.variants.length === 1 ? { ...v, price: priceNum } : v
-            )
-          : [{ labelAr: 'حجم قياسي', labelEn: 'Standard', price: priceNum }],
+      price: minPrice,
+      variants: cleanedVariants,
     };
 
     const exists = items.some((i) => i.id === cleaned.id);
@@ -180,7 +252,13 @@ export default function AdminDashboard({
 
   const handleCopyJson = async () => {
     try {
-      await navigator.clipboard.writeText(JSON.stringify({ items, branches, theme }, null, 2));
+      await navigator.clipboard.writeText(
+        JSON.stringify(
+          { items, branches, theme, appearance: uiAppearance, deliverySettings: uiDelivery },
+          null,
+          2
+        )
+      );
       setBackupMsg(isAr ? 'تم نسخ الإعدادات!' : 'Config copied!');
     } catch {
       setBackupMsg(isAr ? 'تعذر النسخ' : 'Copy failed');
@@ -193,6 +271,10 @@ export default function AdminDashboard({
       if (Array.isArray(parsed.items)) onSaveItems(parsed.items);
       if (Array.isArray(parsed.branches)) onSaveBranches(parsed.branches);
       if (parsed.theme) onSaveTheme(parsed.theme);
+      if (parsed.appearance && onSaveAppearance) onSaveAppearance(parsed.appearance);
+      if (parsed.deliverySettings && onSaveDeliverySettings) {
+        onSaveDeliverySettings(parsed.deliverySettings);
+      }
       setImportText('');
       setBackupMsg(isAr ? 'تم استيراد الإعدادات بنجاح!' : 'Settings imported!');
     } catch {
@@ -283,22 +365,33 @@ export default function AdminDashboard({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onBackToStore}
-            className="px-3.5 py-2 rounded-xl bg-gold-400 text-meem-950 font-black text-xs flex items-center gap-1.5"
-          >
-            <ArrowRight className={`w-4 h-4 ${!isAr ? 'rotate-180' : ''}`} />
-            <span>{isAr ? 'عرض المتجر' : 'View Store'}</span>
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleLock}
+              className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-meem-200 font-bold text-xs flex items-center gap-1.5"
+            >
+              <Lock className="w-3.5 h-3.5" />
+              <span>{isAr ? 'قفل' : 'Lock'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={onBackToStore}
+              className="px-3.5 py-2 rounded-xl bg-gold-400 text-meem-950 font-black text-xs flex items-center gap-1.5"
+            >
+              <ArrowRight className={`w-4 h-4 ${!isAr ? 'rotate-180' : ''}`} />
+              <span>{isAr ? 'عرض المتجر' : 'View Store'}</span>
+            </button>
+          </div>
         </div>
 
         {/* Tabs */}
-        <div className="max-w-4xl mx-auto px-4 flex gap-2 pb-3">
+        <div className="max-w-4xl mx-auto px-4 flex gap-2 pb-3 overflow-x-auto no-scrollbar">
           {[
             { id: 'products', icon: Package, label: isAr ? 'الأصناف' : 'Products' },
             { id: 'branches', icon: MapPin, label: isAr ? 'الفروع' : 'Branches' },
-            { id: 'theme', icon: Palette, label: isAr ? 'الألوان والإعدادات' : 'Colors & Settings' },
+            { id: 'theme', icon: Palette, label: isAr ? 'الإعدادات والمظهر' : 'Settings & Design' },
+            { id: 'analytics', icon: BarChart3, label: isAr ? 'التحليلات' : 'Analytics' },
           ].map((t) => {
             const Icon = t.icon;
             const active = tab === t.id;
@@ -306,8 +399,13 @@ export default function AdminDashboard({
               <button
                 key={t.id}
                 type="button"
-                onClick={() => setTab(t.id)}
-                className={`px-4 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 transition-all ${
+                onClick={() => {
+                  setTab(t.id);
+                  if (t.id === 'analytics') {
+                    setAnalyticsData(getAnalytics());
+                  }
+                }}
+                className={`px-4 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 whitespace-nowrap flex-shrink-0 transition-all ${
                   active ? 'bg-gold-400 text-meem-950' : 'bg-white/10 text-meem-300 hover:bg-white/15'
                 }`}
               >
@@ -335,7 +433,7 @@ export default function AdminDashboard({
                     descAr: '',
                     descEn: '',
                     price: 10,
-                    image: './images/products/pizza-pepperoni.jpg',
+                    image: '/images/products/pizza-pepperoni.jpg',
                     available: true,
                     featured: false,
                     badgeAr: '',
@@ -375,7 +473,15 @@ export default function AdminDashboard({
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {filteredItems.map((item) => (
+              {filteredItems.map((item) => {
+                const prices =
+                  item.variants && item.variants.length > 0
+                    ? item.variants.map((v) => Number(v.price) || 0)
+                    : [Number(item.price) || 0];
+                const minP = Math.min(...prices);
+                const maxP = Math.max(...prices);
+                const priceDisplay = minP === maxP ? `${minP} ﷼` : `${minP} - ${maxP} ﷼`;
+                return (
                 <div
                   key={item.id}
                   className="bg-white rounded-2xl border border-meem-200 p-3 flex items-center gap-3 shadow-sm"
@@ -387,8 +493,8 @@ export default function AdminDashboard({
                   />
                   <div className="flex-1 min-w-0">
                     <h3 className="font-black text-sm text-meem-950 truncate">{item.nameAr}</h3>
-                    <p className="text-xs font-bold text-meem-600">{item.price} ﷼</p>
-                    <div className="flex items-center gap-2 mt-1.5">
+                    <p className="text-xs font-bold text-meem-600">{priceDisplay}</p>
+                    <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
                       <button
                         type="button"
                         onClick={() => handleToggleAvailable(item.id)}
@@ -406,12 +512,25 @@ export default function AdminDashboard({
                           ? '✕ غير متوفر'
                           : '✕ Out of stock'}
                       </button>
+                      {item.variants && item.variants.length > 1 && (
+                        <span className="px-2 py-0.5 rounded-md bg-gold-400/20 text-meem-900 text-[10px] font-black">
+                          {item.variants.length} {isAr ? 'أحجام/خيارات' : 'options'}
+                        </span>
+                      )}
                     </div>
                   </div>
                   <div className="flex items-center gap-1">
                     <button
                       type="button"
-                      onClick={() => setEditingItem({ ...item })}
+                      onClick={() =>
+                        setEditingItem({
+                          ...item,
+                          variants:
+                            Array.isArray(item.variants) && item.variants.length > 0
+                              ? item.variants.map((v) => ({ ...v }))
+                              : [{ labelAr: 'حجم قياسي', labelEn: 'Standard', price: item.price }],
+                        })
+                      }
                       className="w-8 h-8 rounded-lg bg-meem-100 hover:bg-gold-400 text-meem-950 flex items-center justify-center"
                     >
                       <Pencil className="w-4 h-4" />
@@ -437,7 +556,8 @@ export default function AdminDashboard({
                     </button>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}
@@ -496,9 +616,432 @@ export default function AdminDashboard({
           </div>
         )}
 
-        {/* ================= THEME & SETTINGS TAB ================= */}
+        {/* ================= THEME & APPEARANCE TAB ================= */}
         {tab === 'theme' && (
           <div className="space-y-6">
+            {/* Delivery Minimum Order & Delivery Fee */}
+            {onSaveDeliverySettings && (
+              <div className="bg-white rounded-2xl border border-meem-200 p-5 space-y-4">
+                <div className="flex items-center gap-2">
+                  <Truck className="w-5 h-5 text-gold-600" />
+                  <h2 className="font-black text-base">
+                    {isAr
+                      ? 'إعدادات التوصيل والحد الأدنى للطلب'
+                      : 'Delivery Fee & Minimum Order'}
+                  </h2>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {/* Minimum Order Amount */}
+                  <div className="p-3.5 rounded-2xl bg-meem-50 border border-meem-200 space-y-2.5">
+                    <label className="flex items-center gap-2 text-xs font-black text-meem-950 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(uiDelivery.minOrderEnabled)}
+                        onChange={(e) =>
+                          onSaveDeliverySettings({
+                            ...uiDelivery,
+                            minOrderEnabled: e.target.checked,
+                          })
+                        }
+                      />
+                      <span>
+                        {isAr
+                          ? 'تفعيل حد أدنى لطلبات التوصيل'
+                          : 'Enable Minimum Delivery Order'}
+                      </span>
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="number"
+                        min="0"
+                        step="1"
+                        disabled={!uiDelivery.minOrderEnabled}
+                        value={uiDelivery.minOrderAmount}
+                        onChange={(e) =>
+                          onSaveDeliverySettings({
+                            ...uiDelivery,
+                            minOrderAmount: Math.max(0, Number(e.target.value) || 0),
+                          })
+                        }
+                        className="w-full px-3 py-2 rounded-xl bg-white border border-meem-200 text-xs font-black disabled:opacity-45"
+                      />
+                      <span className="text-xs font-bold text-meem-600 whitespace-nowrap">
+                        {isAr ? '﷼' : 'SAR'}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Delivery Fee */}
+                  <div className="p-3.5 rounded-2xl bg-meem-50 border border-meem-200 space-y-2.5">
+                    <label className="flex items-center gap-2 text-xs font-black text-meem-950 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(uiDelivery.deliveryFeeEnabled)}
+                        onChange={(e) =>
+                          onSaveDeliverySettings({
+                            ...uiDelivery,
+                            deliveryFeeEnabled: e.target.checked,
+                          })
+                        }
+                      />
+                      <span>
+                        {isAr ? 'إضافة تكلفة التوصيل للطلب' : 'Add Delivery Fee'}
+                      </span>
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.5"
+                        disabled={!uiDelivery.deliveryFeeEnabled}
+                        value={uiDelivery.deliveryFee}
+                        onChange={(e) =>
+                          onSaveDeliverySettings({
+                            ...uiDelivery,
+                            deliveryFee: Math.max(0, Number(e.target.value) || 0),
+                          })
+                        }
+                        className="w-full px-3 py-2 rounded-xl bg-white border border-meem-200 text-xs font-black disabled:opacity-45"
+                      />
+                      <span className="text-xs font-bold text-meem-600 whitespace-nowrap">
+                        {isAr ? '﷼' : 'SAR'}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Layout & Appearance Customization */}
+            {onSaveAppearance && (
+              <div className="bg-white rounded-2xl border border-meem-200 p-5 space-y-5">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="font-black text-base">
+                    {isAr ? 'تخصيص شكل ومظهر الموقع' : 'Storefront Design & Layout'}
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => onSaveAppearance({ ...DEFAULT_APPEARANCE })}
+                    className="text-[11px] font-bold text-meem-600 hover:text-meem-950 underline"
+                  >
+                    {isAr ? 'استعادة الافتراضي' : 'Reset'}
+                  </button>
+                </div>
+
+                {/* Menu Layout */}
+                <div className="space-y-2">
+                  <p className="text-xs font-extrabold text-meem-700">
+                    {isAr ? 'نمط عرض الأصناف في المنيو' : 'Menu Items Layout'}
+                  </p>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onSaveAppearance({ ...uiAppearance, menuLayout: 'list' })
+                      }
+                      className={`p-3 rounded-xl border text-xs font-black flex items-center justify-center gap-2 transition-all ${
+                        uiAppearance.menuLayout !== 'grid'
+                          ? 'bg-meem-950 text-gold-400 border-meem-950'
+                          : 'bg-meem-50 text-meem-700 border-meem-200'
+                      }`}
+                    >
+                      <List className="w-4 h-4" />
+                      <span>{isAr ? 'قائمة أفقية' : 'Horizontal List'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onSaveAppearance({ ...uiAppearance, menuLayout: 'grid' })
+                      }
+                      className={`p-3 rounded-xl border text-xs font-black flex items-center justify-center gap-2 transition-all ${
+                        uiAppearance.menuLayout === 'grid'
+                          ? 'bg-meem-950 text-gold-400 border-meem-950'
+                          : 'bg-meem-50 text-meem-700 border-meem-200'
+                      }`}
+                    >
+                      <LayoutGrid className="w-4 h-4" />
+                      <span>{isAr ? 'شبكة عمودية' : 'Vertical Grid'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Card Radius */}
+                <div className="space-y-2">
+                  <p className="text-xs font-extrabold text-meem-700">
+                    {isAr ? 'شكل حواف البطاقات' : 'Card Corner Style'}
+                  </p>
+                  <div className="grid grid-cols-3 gap-2">
+                    {[
+                      { id: 'sharp', label: isAr ? 'حادة' : 'Sharp' },
+                      { id: 'rounded', label: isAr ? 'متوسطة' : 'Rounded' },
+                      { id: 'pill', label: isAr ? 'دائرية ناعمة' : 'Soft Pill' },
+                    ].map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() =>
+                          onSaveAppearance({ ...uiAppearance, cardRadius: opt.id })
+                        }
+                        className={`py-2.5 px-3 rounded-xl border text-xs font-black transition-all ${
+                          uiAppearance.cardRadius === opt.id
+                            ? 'bg-meem-950 text-gold-400 border-meem-950'
+                            : 'bg-meem-50 text-meem-700 border-meem-200'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Home Sections Order & Visibility */}
+                <div className="space-y-2.5 pt-2 border-t border-meem-100">
+                  <p className="text-xs font-extrabold text-meem-700">
+                    {isAr
+                      ? 'ترتيب وإظهار أقسام الصفحة الرئيسية'
+                      : 'Home Sections Order & Visibility'}
+                  </p>
+                  <div className="space-y-2">
+                    {(
+                      Array.isArray(uiAppearance.homeSectionsOrder) &&
+                      uiAppearance.homeSectionsOrder.length > 0
+                        ? uiAppearance.homeSectionsOrder
+                        : DEFAULT_APPEARANCE.homeSectionsOrder
+                    ).map((secId, idx, arr) => {
+                      const metaMap = {
+                        promo: {
+                          label: isAr ? 'سلايدر العروض المميزة' : 'Promo Carousel',
+                          key: 'showPromoCarousel',
+                          enabled: uiAppearance.showPromoCarousel === true,
+                        },
+                        categories: {
+                          label: isAr ? 'أقسام المنيو' : 'Menu Categories',
+                          key: 'showCategoriesGrid',
+                          enabled: uiAppearance.showCategoriesGrid !== false,
+                        },
+                        featured: {
+                          label: isAr ? 'الأكثر طلباً في ميم' : 'Best Sellers',
+                          key: 'showFeaturedSection',
+                          enabled: uiAppearance.showFeaturedSection !== false,
+                        },
+                        branch: {
+                          label: isAr ? 'بيانات الفرع والتواصل' : 'Branch & Social Card',
+                          key: 'showBranchSection',
+                          enabled: uiAppearance.showBranchSection !== false,
+                        },
+                      };
+                      const info = metaMap[secId];
+                      if (!info) return null;
+
+                      const moveSection = (dir) => {
+                        const targetIdx = idx + dir;
+                        if (targetIdx < 0 || targetIdx >= arr.length) return;
+                        const nextOrder = [...arr];
+                        const [moved] = nextOrder.splice(idx, 1);
+                        nextOrder.splice(targetIdx, 0, moved);
+                        onSaveAppearance({
+                          ...uiAppearance,
+                          homeSectionsOrder: nextOrder,
+                        });
+                      };
+
+                      return (
+                        <div
+                          key={secId}
+                          className="p-2.5 rounded-xl bg-meem-50 border border-meem-200 flex items-center justify-between gap-2"
+                        >
+                          <div className="flex items-center gap-2">
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                disabled={idx === 0}
+                                onClick={() => moveSection(-1)}
+                                aria-label={isAr ? 'تحريك لأعلى' : 'Move up'}
+                                className="w-7 h-7 rounded-lg bg-white border border-meem-200 hover:border-meem-950 flex items-center justify-center disabled:opacity-30"
+                              >
+                                <ChevronUp className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={idx === arr.length - 1}
+                                onClick={() => moveSection(1)}
+                                aria-label={isAr ? 'تحريك لأسفل' : 'Move down'}
+                                className="w-7 h-7 rounded-lg bg-white border border-meem-200 hover:border-meem-950 flex items-center justify-center disabled:opacity-30"
+                              >
+                                <ChevronDown className="w-4 h-4" />
+                              </button>
+                            </div>
+                            <span className="text-xs font-black text-meem-950">
+                              {info.label}
+                            </span>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onSaveAppearance({
+                                ...uiAppearance,
+                                [info.key]: !info.enabled,
+                              })
+                            }
+                            className={`px-3 py-1.5 rounded-lg text-[11px] font-black transition-colors ${
+                              info.enabled
+                                ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
+                                : 'bg-meem-200 text-meem-600 hover:bg-meem-300'
+                            }`}
+                          >
+                            {info.enabled
+                              ? isAr
+                                ? '✓ مفعّل'
+                                : '✓ Active'
+                              : isAr
+                              ? 'مخفي'
+                              : 'Hidden'}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Extra Hero & Splash Toggles */}
+                <div className="space-y-2 pt-2 border-t border-meem-100">
+                  <p className="text-xs font-extrabold text-meem-700">
+                    {isAr ? 'عناصر إضافية' : 'Extra Elements'}
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs font-bold">
+                    <label className="flex items-center gap-2 p-2.5 rounded-xl bg-meem-50 border border-meem-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={uiAppearance.showHeroShowcaseCard !== false}
+                        onChange={(e) =>
+                          onSaveAppearance({
+                            ...uiAppearance,
+                            showHeroShowcaseCard: e.target.checked,
+                          })
+                        }
+                      />
+                      <span>
+                        {isAr
+                          ? 'بطاقة الشعار والأكثر مبيعاً في البانر الرئيسي'
+                          : 'Hero Showcase Card (Logo & Dishes)'}
+                      </span>
+                    </label>
+                    <label className="flex items-center gap-2 p-2.5 rounded-xl bg-meem-50 border border-meem-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={uiAppearance.showSplashScreen !== false}
+                        onChange={(e) =>
+                          onSaveAppearance({
+                            ...uiAppearance,
+                            showSplashScreen: e.target.checked,
+                          })
+                        }
+                      />
+                      <span>
+                        {isAr ? 'شاشة البداية المتحركة (Splash Screen)' : 'Animated Splash Screen'}
+                      </span>
+                    </label>
+                  </div>
+                </div>
+
+                {/* Hero & Page Background Styles */}
+                <div className="space-y-3 pt-2 border-t border-meem-100">
+                  <div className="space-y-2">
+                    <p className="text-xs font-extrabold text-meem-700">
+                      {isAr ? 'نمط خلفية البانر الرئيسي' : 'Hero Background Style'}
+                    </p>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      {[
+                        { id: 'solid', label: isAr ? 'لون موحد' : 'Solid' },
+                        { id: 'grid', label: isAr ? 'شبكة هندسية' : 'Grid' },
+                        { id: 'dots', label: isAr ? 'نقاط زخرفية' : 'Dots' },
+                        { id: 'gradient', label: isAr ? 'تدرج لوني' : 'Gradient' },
+                      ].map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() =>
+                            onSaveAppearance({ ...uiAppearance, heroBgStyle: opt.id })
+                          }
+                          className={`py-2 px-3 rounded-xl border text-xs font-black transition-all ${
+                            uiAppearance.heroBgStyle === opt.id
+                              ? 'bg-meem-950 text-gold-400 border-meem-950'
+                              : 'bg-meem-50 text-meem-700 border-meem-200'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <p className="text-xs font-extrabold text-meem-700">
+                      {isAr ? 'نمط خلفية الصفحة الرئيسية' : 'Page Background Pattern'}
+                    </p>
+                    <div className="grid grid-cols-3 gap-2">
+                      {[
+                        { id: 'plain', label: isAr ? 'سادة نظيفة' : 'Plain' },
+                        { id: 'soft-dots', label: isAr ? 'نقاط خفيفة' : 'Soft Dots' },
+                        { id: 'soft-grid', label: isAr ? 'مربعات ناعمة' : 'Soft Grid' },
+                      ].map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() =>
+                            onSaveAppearance({ ...uiAppearance, pageBgPattern: opt.id })
+                          }
+                          className={`py-2 px-3 rounded-xl border text-xs font-black transition-all ${
+                            uiAppearance.pageBgPattern === opt.id
+                              ? 'bg-meem-950 text-gold-400 border-meem-950'
+                              : 'bg-meem-50 text-meem-700 border-meem-200'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Hero Copy Editing */}
+                <div className="space-y-2.5 pt-2 border-t border-meem-100">
+                  <p className="text-xs font-extrabold text-meem-700">
+                    {isAr ? 'نصوص الواجهة الرئيسية' : 'Hero Texts (Arabic)'}
+                  </p>
+                  <input
+                    type="text"
+                    value={uiAppearance.heroBadgeAr}
+                    onChange={(e) =>
+                      onSaveAppearance({ ...uiAppearance, heroBadgeAr: e.target.value })
+                    }
+                    placeholder={isAr ? 'شارة الحالة (مثال: مفتوح الآن)' : 'Status Badge'}
+                    className="w-full px-3.5 py-2 rounded-xl bg-meem-50 border border-meem-200 text-xs font-bold"
+                  />
+                  <input
+                    type="text"
+                    value={uiAppearance.heroTitleAr}
+                    onChange={(e) =>
+                      onSaveAppearance({ ...uiAppearance, heroTitleAr: e.target.value })
+                    }
+                    placeholder={isAr ? 'العنوان الرئيسي' : 'Hero Title'}
+                    className="w-full px-3.5 py-2 rounded-xl bg-meem-50 border border-meem-200 text-xs font-bold"
+                  />
+                  <textarea
+                    rows={2}
+                    value={uiAppearance.heroSubAr}
+                    onChange={(e) =>
+                      onSaveAppearance({ ...uiAppearance, heroSubAr: e.target.value })
+                    }
+                    placeholder={isAr ? 'النص الترحيبي' : 'Hero Subtitle'}
+                    className="w-full px-3.5 py-2 rounded-xl bg-meem-50 border border-meem-200 text-xs font-bold"
+                  />
+                </div>
+              </div>
+            )}
+
             <div className="bg-white rounded-2xl border border-meem-200 p-5 space-y-4">
               <h2 className="font-black text-base">
                 {isAr ? 'قوالب الألوان الجاهزة' : '1-Tap Color Presets'}
@@ -647,6 +1190,383 @@ export default function AdminDashboard({
             </div>
           </div>
         )}
+
+        {/* ================= ANALYTICS TAB ================= */}
+        {tab === 'analytics' && (() => {
+          const completed = analyticsData.completedOrders || [];
+          const abandoned = analyticsData.abandonedCarts || [];
+          const totalRevenue = completed.reduce((s, o) => s + (Number(o.total) || 0), 0);
+          const avgOrder = completed.length > 0 ? Math.round(totalRevenue / completed.length) : 0;
+          const abandonedValue = abandoned.reduce((s, c) => s + (Number(c.total) || 0), 0);
+          const conversionRate =
+            analyticsData.totalVisits > 0
+              ? ((completed.length / analyticsData.totalVisits) * 100).toFixed(1)
+              : '0.0';
+
+          const funnelSteps = [
+            {
+              label: isAr ? 'زيارات الموقع' : 'Site Visits',
+              value: analyticsData.totalVisits || 0,
+              color: 'bg-meem-950',
+            },
+            {
+              label: isAr ? 'فتح المنيو' : 'Menu Opens',
+              value: analyticsData.menuOpens || 0,
+              color: 'bg-gold-500',
+            },
+            {
+              label: isAr ? 'إضافات للسلة' : 'Add to Cart',
+              value: analyticsData.totalAddToCart || 0,
+              color: 'bg-amber-500',
+            },
+            {
+              label: isAr ? 'إتمام الطلب' : 'Completed Orders',
+              value: completed.length,
+              color: 'bg-emerald-600',
+            },
+          ];
+          const maxFunnel = Math.max(1, ...funnelSteps.map((s) => s.value));
+
+          const topProducts = Object.values(analyticsData.productStats || {})
+            .sort(
+              (a, b) =>
+                b.ordered * 3 + b.added * 2 + b.views - (a.ordered * 3 + a.added * 2 + a.views)
+            )
+            .slice(0, 6);
+
+          const totalModes =
+            (analyticsData.orderModes?.delivery || 0) + (analyticsData.orderModes?.pickup || 0);
+          const totalPay =
+            (analyticsData.paymentMethods?.card || 0) +
+            (analyticsData.paymentMethods?.cash || 0) +
+            (analyticsData.paymentMethods?.split || 0);
+
+          const formatTime = (ts) => {
+            try {
+              return new Date(ts).toLocaleString(isAr ? 'ar-SA' : 'en-US', {
+                month: 'short',
+                day: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit',
+              });
+            } catch {
+              return '';
+            }
+          };
+
+          const paymentLabel = (m) => {
+            if (m === 'cash') return isAr ? 'كاش' : 'Cash';
+            if (m === 'split') return isAr ? 'جزئي' : 'Split';
+            return isAr ? 'شبكة' : 'Card';
+          };
+
+          return (
+            <div className="space-y-6">
+              {/* Top Actions */}
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex items-center gap-2">
+                  <BarChart3 className="w-5 h-5 text-gold-600" />
+                  <h2 className="font-black text-base">
+                    {isAr ? 'تحليلات الزوار والطلبات' : 'Visitor & Order Analytics'}
+                  </h2>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={analyticsLoading}
+                    onClick={loadAnalyticsFromServer}
+                    className="px-3.5 py-2 rounded-xl bg-white border border-meem-200 hover:border-meem-400 text-xs font-black flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    <RotateCcw className={`w-3.5 h-3.5 ${analyticsLoading ? 'animate-spin' : ''}`} />
+                    <span>{analyticsLoading ? (isAr ? 'جاري التحديث...' : 'Loading...') : isAr ? 'تحديث' : 'Refresh'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (!confirmResetStats) {
+                        setConfirmResetStats(true);
+                        return;
+                      }
+                      const fresh = await resetServerAnalytics();
+                      setAnalyticsData(fresh);
+                      setConfirmResetStats(false);
+                    }}
+                    className="px-3.5 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 text-xs font-black"
+                  >
+                    {confirmResetStats
+                      ? isAr
+                        ? 'اضغط للتأكيد'
+                        : 'Confirm Reset'
+                      : isAr
+                      ? 'تصفير الإحصائيات'
+                      : 'Reset Stats'}
+                  </button>
+                </div>
+              </div>
+
+              {/* 4 KPI Cards */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="bg-white rounded-2xl border border-meem-200 p-4 space-y-1 shadow-sm">
+                  <span className="text-[11px] font-bold text-meem-500">
+                    {isAr ? 'إجمالي الزيارات' : 'Total Visits'}
+                  </span>
+                  <div className="text-2xl font-black text-meem-950">
+                    {analyticsData.totalVisits || 0}
+                  </div>
+                  <span className="text-[10px] font-bold text-meem-400">
+                    {isAr ? `فتح المنيو: ${analyticsData.menuOpens || 0}` : `Menu opens: ${analyticsData.menuOpens || 0}`}
+                  </span>
+                </div>
+
+                <div className="bg-white rounded-2xl border border-meem-200 p-4 space-y-1 shadow-sm">
+                  <span className="text-[11px] font-bold text-meem-500">
+                    {isAr ? 'الطلبات المكتملة' : 'Completed Orders'}
+                  </span>
+                  <div className="text-2xl font-black text-emerald-700">{completed.length}</div>
+                  <span className="text-[10px] font-bold text-emerald-600">
+                    {isAr ? `نسبة التحويل: ${conversionRate}%` : `Conversion: ${conversionRate}%`}
+                  </span>
+                </div>
+
+                <div className="bg-white rounded-2xl border border-meem-200 p-4 space-y-1 shadow-sm">
+                  <span className="text-[11px] font-bold text-meem-500">
+                    {isAr ? 'السلات المتروكة' : 'Abandoned Carts'}
+                  </span>
+                  <div className="text-2xl font-black text-amber-600">{abandoned.length}</div>
+                  <span className="text-[10px] font-bold text-amber-700">
+                    {isAr ? `بقيمة: ${abandonedValue} ﷼` : `Value: ${abandonedValue} SAR`}
+                  </span>
+                </div>
+
+                <div className="bg-white rounded-2xl border border-meem-200 p-4 space-y-1 shadow-sm">
+                  <span className="text-[11px] font-bold text-meem-500">
+                    {isAr ? 'إجمالي المبيعات' : 'Total Sales'}
+                  </span>
+                  <div className="text-2xl font-black text-meem-950">{totalRevenue} ﷼</div>
+                  <span className="text-[10px] font-bold text-meem-500">
+                    {isAr ? `متوسط الطلب: ${avgOrder} ﷼` : `Avg order: ${avgOrder} SAR`}
+                  </span>
+                </div>
+              </div>
+
+              {/* Conversion Funnel & Order/Payment Breakdown */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="bg-white rounded-2xl border border-meem-200 p-5 space-y-3.5">
+                  <div className="flex items-center gap-2">
+                    <TrendingUp className="w-4 h-4 text-gold-600" />
+                    <h3 className="font-black text-sm">
+                      {isAr ? 'مسار تحويل الزبائن' : 'Customer Conversion Funnel'}
+                    </h3>
+                  </div>
+                  <div className="space-y-2.5">
+                    {funnelSteps.map((step) => {
+                      const pct = Math.round((step.value / maxFunnel) * 100);
+                      return (
+                        <div key={step.label} className="space-y-1">
+                          <div className="flex justify-between text-xs font-bold">
+                            <span>{step.label}</span>
+                            <span className="font-black">{step.value}</span>
+                          </div>
+                          <div className="w-full h-2.5 rounded-full bg-meem-100 overflow-hidden">
+                            <div
+                              className={`h-full rounded-full ${step.color}`}
+                              style={{ width: `${Math.max(pct, step.value > 0 ? 6 : 0)}%` }}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="bg-white rounded-2xl border border-meem-200 p-5 space-y-4">
+                  <h3 className="font-black text-sm">
+                    {isAr ? 'اختيارات التوصيل والدفع' : 'Order Mode & Payment Preferences'}
+                  </h3>
+
+                  <div className="space-y-2">
+                    <p className="text-[11px] font-extrabold text-meem-500">
+                      {isAr ? 'طريقة الاستلام' : 'Order Mode'}
+                    </p>
+                    <div className="grid grid-cols-2 gap-2 text-xs font-black">
+                      <div className="p-2.5 rounded-xl bg-meem-50 border border-meem-200 flex justify-between">
+                        <span>{isAr ? 'توصيل' : 'Delivery'}</span>
+                        <span>
+                          {analyticsData.orderModes?.delivery || 0}
+                          {totalModes > 0
+                            ? ` (${Math.round(
+                                ((analyticsData.orderModes?.delivery || 0) / totalModes) * 100
+                              )}%)`
+                            : ''}
+                        </span>
+                      </div>
+                      <div className="p-2.5 rounded-xl bg-meem-50 border border-meem-200 flex justify-between">
+                        <span>{isAr ? 'استلام' : 'Pickup'}</span>
+                        <span>
+                          {analyticsData.orderModes?.pickup || 0}
+                          {totalModes > 0
+                            ? ` (${Math.round(
+                                ((analyticsData.orderModes?.pickup || 0) / totalModes) * 100
+                              )}%)`
+                            : ''}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <p className="text-[11px] font-extrabold text-meem-500">
+                      {isAr ? 'طريقة الدفع' : 'Payment Methods'}
+                    </p>
+                    <div className="grid grid-cols-3 gap-2 text-xs font-black">
+                      {[
+                        { key: 'card', label: isAr ? 'شبكة' : 'Card' },
+                        { key: 'cash', label: isAr ? 'كاش' : 'Cash' },
+                        { key: 'split', label: isAr ? 'جزئي' : 'Split' },
+                      ].map((pm) => {
+                        const count = analyticsData.paymentMethods?.[pm.key] || 0;
+                        return (
+                          <div
+                            key={pm.key}
+                            className="p-2.5 rounded-xl bg-meem-50 border border-meem-200 flex flex-col items-center gap-0.5"
+                          >
+                            <span className="text-[11px] text-meem-600">{pm.label}</span>
+                            <span>
+                              {count}
+                              {totalPay > 0 ? ` (${Math.round((count / totalPay) * 100)}%)` : ''}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Top Products */}
+              <div className="bg-white rounded-2xl border border-meem-200 p-5 space-y-3">
+                <h3 className="font-black text-sm">
+                  {isAr ? 'الأصناف الأكثر تفاعلاً وطلباً' : 'Most Viewed & Ordered Items'}
+                </h3>
+                {topProducts.length === 0 ? (
+                  <p className="text-xs text-meem-500 py-3">
+                    {isAr
+                      ? 'لا توجد بيانات تفاعل للأصناف بعد.'
+                      : 'No product interaction data yet.'}
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {topProducts.map((p) => (
+                      <div
+                        key={p.id}
+                        className="p-3 rounded-xl bg-meem-50 border border-meem-200 flex items-center justify-between gap-2"
+                      >
+                        <span className="font-black text-xs text-meem-950 truncate">
+                          {p.nameAr}
+                        </span>
+                        <div className="flex items-center gap-2 text-[10px] font-extrabold flex-shrink-0">
+                          <span className="px-2 py-0.5 rounded bg-white border border-meem-200">
+                            {isAr ? `${p.views} مشاهدة` : `${p.views} views`}
+                          </span>
+                          <span className="px-2 py-0.5 rounded bg-gold-100 text-meem-950">
+                            {isAr ? `${p.added} سلة` : `${p.added} cart`}
+                          </span>
+                          <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">
+                            {isAr ? `${p.ordered} طلب` : `${p.ordered} ord`}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Completed Orders & Abandoned Carts Logs */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="bg-white rounded-2xl border border-meem-200 p-5 space-y-3">
+                  <div className="flex items-center gap-2">
+                    <ShoppingCart className="w-4 h-4 text-emerald-600" />
+                    <h3 className="font-black text-sm">
+                      {isAr ? 'آخر الطلبات المكتملة' : 'Recent Completed Orders'}
+                    </h3>
+                  </div>
+                  {completed.length === 0 ? (
+                    <p className="text-xs text-meem-500 py-3">
+                      {isAr ? 'لا توجد طلبات مكتملة مسجلة بعد.' : 'No completed orders yet.'}
+                    </p>
+                  ) : (
+                    <div className="space-y-2 max-h-72 overflow-y-auto">
+                      {completed.map((ord) => (
+                        <div
+                          key={ord.id}
+                          className="p-3 rounded-xl bg-emerald-50/50 border border-emerald-200 space-y-1"
+                        >
+                          <div className="flex items-center justify-between text-xs font-black">
+                            <span className="text-emerald-800">{ord.total} ﷼</span>
+                            <span className="text-[10px] text-meem-500">
+                              {formatTime(ord.timestamp)}
+                            </span>
+                          </div>
+                          <p className="text-[11px] font-bold text-meem-800 line-clamp-2">
+                            {ord.itemsSummary}
+                          </p>
+                          <div className="flex items-center gap-2 text-[10px] font-bold text-meem-600">
+                            <span>
+                              {ord.orderMode === 'pickup'
+                                ? isAr
+                                  ? 'استلام'
+                                  : 'Pickup'
+                                : isAr
+                                ? 'توصيل'
+                                : 'Delivery'}
+                            </span>
+                            <span>•</span>
+                            <span>{paymentLabel(ord.paymentMethod)}</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="bg-white rounded-2xl border border-meem-200 p-5 space-y-3">
+                  <div className="flex items-center gap-2">
+                    <AlertTriangle className="w-4 h-4 text-amber-600" />
+                    <h3 className="font-black text-sm">
+                      {isAr
+                        ? 'السلات المتروكة (تراجعوا قبل الإرسال)'
+                        : 'Abandoned Carts'}
+                    </h3>
+                  </div>
+                  {abandoned.length === 0 ? (
+                    <p className="text-xs text-meem-500 py-3">
+                      {isAr ? 'لا توجد سلات متروكة حالياً.' : 'No abandoned carts recorded.'}
+                    </p>
+                  ) : (
+                    <div className="space-y-2 max-h-72 overflow-y-auto">
+                      {abandoned.map((cartItem) => (
+                        <div
+                          key={cartItem.id}
+                          className="p-3 rounded-xl bg-amber-50/60 border border-amber-200 space-y-1"
+                        >
+                          <div className="flex items-center justify-between text-xs font-black">
+                            <span className="text-amber-800">{cartItem.total} ﷼</span>
+                            <span className="text-[10px] text-meem-500">
+                              {formatTime(cartItem.timestamp)}
+                            </span>
+                          </div>
+                          <p className="text-[11px] font-bold text-meem-800 line-clamp-2">
+                            {cartItem.itemsSummary}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          );
+        })()}
       </main>
 
       {/* ================= Edit Product Modal ================= */}
@@ -685,7 +1605,7 @@ export default function AdminDashboard({
               className="w-full px-3.5 py-2.5 rounded-xl bg-meem-50 border border-meem-200 text-xs font-bold"
             />
 
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-1 gap-2.5">
               <select
                 value={editingItem.category}
                 onChange={(e) => setEditingItem({ ...editingItem, category: e.target.value })}
@@ -697,15 +1617,199 @@ export default function AdminDashboard({
                   </option>
                 ))}
               </select>
-              <input
-                type="number"
-                step="0.5"
-                required
-                value={editingItem.price}
-                onChange={(e) => setEditingItem({ ...editingItem, price: e.target.value })}
-                placeholder={isAr ? 'السعر (﷼)' : 'Price (SAR)'}
-                className="px-3.5 py-2.5 rounded-xl bg-meem-50 border border-meem-200 text-xs font-bold"
-              />
+            </div>
+
+            {/* Variants / Sizes / Meal Pricing Editor */}
+            <div className="p-3.5 rounded-2xl bg-meem-50 border border-meem-200 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-black text-meem-950">
+                  {isAr ? 'الأحجام / الخيارات والأسعار (﷼)' : 'Sizes / Options & Prices (SAR)'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const current = editingItem.variants || [];
+                    const base = Number(current[0]?.price ?? editingItem.price) || 10;
+                    setEditingItem({
+                      ...editingItem,
+                      variants: [
+                        ...current,
+                        { labelAr: '', labelEn: '', price: base },
+                      ],
+                    });
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-meem-950 text-gold-400 font-black text-[11px] flex items-center gap-1"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>{isAr ? 'إضافة حجم / خيار' : 'Add Option'}</span>
+                </button>
+              </div>
+
+              {/* 1-Tap Variant Presets */}
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  {
+                    label: isAr ? 'صغير / كبير' : 'Small / Large',
+                    build: (base) => [
+                      { labelAr: 'صغير', labelEn: 'Small', price: base },
+                      { labelAr: 'كبير', labelEn: 'Large', price: base + 5 },
+                    ],
+                  },
+                  {
+                    label: isAr ? 'ساندوتش / وجبة' : 'Single / Meal',
+                    build: (base) => [
+                      { labelAr: 'عادي (ساندوتش)', labelEn: 'Single Sandwich', price: base },
+                      {
+                        labelAr: 'وجبة (مع بطاطس ومشروب)',
+                        labelEn: 'Meal (Fries & Drink)',
+                        price: base + 5,
+                      },
+                    ],
+                  },
+                  {
+                    label: isAr ? 'بدون جبن / مع جبن (+1)' : 'No Cheese / +Cheese',
+                    build: (base) => [
+                      { labelAr: 'بدون جبن', labelEn: 'Without Cheese', price: base },
+                      {
+                        labelAr: 'مع إضافة جبن (+1 ﷼)',
+                        labelEn: 'With Cheese (+1 SAR)',
+                        price: base + 1,
+                      },
+                    ],
+                  },
+                  {
+                    label: isAr ? 'خبز مدور / خبز كبير' : 'Round / Large Bread',
+                    build: (base) => [
+                      { labelAr: 'صغير (خبز مدور)', labelEn: 'Small (Round Bread)', price: base },
+                      { labelAr: 'كبير (خبز كبير)', labelEn: 'Large (Large Bread)', price: base + 3 },
+                    ],
+                  },
+                ].map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() => {
+                      const base =
+                        Number(editingItem.variants?.[0]?.price ?? editingItem.price) || 10;
+                      setEditingItem({
+                        ...editingItem,
+                        variants: preset.build(base),
+                      });
+                    }}
+                    className="px-2 py-1 rounded-lg bg-white border border-meem-200 hover:border-gold-500 text-[10px] font-extrabold text-meem-800"
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="space-y-2.5">
+                {(editingItem.variants || []).map((v, idx) => (
+                  <div
+                    key={idx}
+                    className="p-2.5 rounded-xl bg-white border border-meem-200 space-y-2"
+                  >
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        required
+                        value={v.labelAr}
+                        onChange={(e) => {
+                          const next = editingItem.variants.map((row, i) =>
+                            i === idx ? { ...row, labelAr: e.target.value } : row
+                          );
+                          setEditingItem({ ...editingItem, variants: next });
+                        }}
+                        placeholder={isAr ? 'مثال: صغير / وجبة / مع جبن' : 'Option label'}
+                        className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-meem-50 border border-meem-200 text-xs font-bold"
+                      />
+                      <input
+                        type="number"
+                        step="0.5"
+                        min="0"
+                        required
+                        value={v.price}
+                        onChange={(e) => {
+                          const next = editingItem.variants.map((row, i) =>
+                            i === idx ? { ...row, price: e.target.value } : row
+                          );
+                          setEditingItem({ ...editingItem, variants: next });
+                        }}
+                        placeholder={isAr ? 'السعر' : 'Price'}
+                        className="w-20 px-2.5 py-2 rounded-xl bg-meem-50 border border-meem-200 text-xs font-black text-center"
+                      />
+                      <button
+                        type="button"
+                        disabled={(editingItem.variants || []).length <= 1}
+                        onClick={() => {
+                          const next = editingItem.variants.filter((_, i) => i !== idx);
+                          setEditingItem({ ...editingItem, variants: next });
+                        }}
+                        aria-label={isAr ? 'حذف الخيار' : 'Remove option'}
+                        className="w-8 h-8 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 flex items-center justify-center disabled:opacity-30"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    {/* Per-variant custom image (e.g. Meal photo vs Single sandwich photo) */}
+                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-meem-100">
+                      <div className="flex items-center gap-2 min-w-0">
+                        {v.image && (
+                          <img
+                            src={v.image}
+                            alt=""
+                            className="w-9 h-9 rounded-lg object-cover bg-meem-950 flex-shrink-0 border border-meem-200"
+                          />
+                        )}
+                        <label className="px-2.5 py-1.5 rounded-lg bg-meem-100 hover:bg-meem-200 text-[11px] font-extrabold text-meem-800 flex items-center gap-1.5 cursor-pointer truncate">
+                          <ImageIcon className="w-3.5 h-3.5 flex-shrink-0" />
+                          <span className="truncate">
+                            {v.image
+                              ? isAr
+                                ? 'تغيير صورة الخيار'
+                                : 'Change option image'
+                              : isAr
+                              ? 'صورة خاصة لهذا الخيار (مثل صورة الوجبة)'
+                              : 'Custom image for this option'}
+                          </span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={async (e) => {
+                              const file = e.target.files?.[0];
+                              if (!file) return;
+                              const dataUrl = await compressImageFile(file, 480);
+                              const next = editingItem.variants.map((row, i) =>
+                                i === idx ? { ...row, image: dataUrl } : row
+                              );
+                              setEditingItem({ ...editingItem, variants: next });
+                            }}
+                          />
+                        </label>
+                      </div>
+                      {v.image && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = editingItem.variants.map((row, i) => {
+                              if (i !== idx) return row;
+                              const copy = { ...row };
+                              delete copy.image;
+                              return copy;
+                            });
+                            setEditingItem({ ...editingItem, variants: next });
+                          }}
+                          className="text-[10px] font-bold text-red-600 hover:underline flex-shrink-0"
+                        >
+                          {isAr ? 'حذف الصورة' : 'Remove'}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
 
             <textarea
