@@ -1,0 +1,765 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <title>منيو مطعم ميم | الخيار الأول — صفحة واحدة A4</title>
+  <style>
+    
+  @font-face { font-family: 'ThmanyahSans'; src: url('/fonts/thmanyah-sans-Regular.woff2') format('woff2'); font-weight: 400; }
+  @font-face { font-family: 'ThmanyahSans'; src: url('/fonts/thmanyah-sans-Medium.woff2') format('woff2'); font-weight: 500; }
+  @font-face { font-family: 'ThmanyahSans'; src: url('/fonts/thmanyah-sans-Bold.woff2') format('woff2'); font-weight: 700; }
+  @font-face { font-family: 'ThmanyahSans'; src: url('/fonts/thmanyah-sans-Black.woff2') format('woff2'); font-weight: 900; }
+  @font-face { font-family: 'ThmanyahSerif'; src: url('/fonts/thmanyah-serif-display-Black.woff2') format('woff2'); font-weight: 900; }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  @page { size: A4 portrait; margin: 0; }
+  body {
+    font-family: 'ThmanyahSans', 'Tahoma', sans-serif;
+    background: #1E1E22;
+    color: #F5F5F4;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .toolbar {
+    position: sticky; top: 0; z-index: 60;
+    background: #09090B; color: #fff; padding: 10px 20px;
+    display: flex; align-items: center; justify-content: space-between;
+    border-bottom: 2px solid #FACC15;
+  }
+  .toolbar button {
+    background: #FACC15; color: #09090B; border: none;
+    padding: 8px 18px; border-radius: 999px; font-family: inherit;
+    font-weight: 900; font-size: 13px; cursor: pointer;
+  }
+  @media print {
+    body { background: #111215; }
+    .toolbar { display: none !important; }
+    .a4-page { margin: 0 !important; box-shadow: none !important; }
+  }
+
+  .a4-page {
+    width: 210mm;
+    height: 297mm;
+    margin: 12px auto;
+    position: relative;
+    overflow: hidden;
+    padding: 5.5mm;
+    background: radial-gradient(circle at 25% 20%, #1F2026 0%, #121317 55%, #0B0B0E 100%);
+    box-shadow: 0 18px 40px rgba(0,0,0,0.45);
+  }
+  .a4-page::before {
+    content: "";
+    position: absolute; inset: 0;
+    background-image: radial-gradient(rgba(255,255,255,0.045) 0.65px, transparent 0.65px);
+    background-size: 9px 9px;
+    pointer-events: none;
+  }
+
+  .inner-frame {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    border: 1.5px solid rgba(250, 204, 21, 0.45);
+    padding: 5.5mm 6.5mm;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    overflow: hidden;
+  }
+  .inner-frame::after {
+    content: "";
+    position: absolute;
+    inset: 1.8mm;
+    border: 0.6px solid rgba(255,255,255,0.14);
+    pointer-events: none;
+  }
+
+  .plate-cutout {
+    position: absolute;
+    pointer-events: none;
+    filter: drop-shadow(0 14px 20px rgba(0, 0, 0, 0.9));
+    z-index: 5;
+  }
+
+  .cols {
+    position: relative; z-index: 6;
+    flex: 1;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6.5mm;
+    align-items: stretch;
+    min-height: 0;
+  }
+  .col-flex {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    height: 100%;
+  }
+
+  .d-cat { margin-bottom: 1.8mm; }
+  .d-cat:last-child { margin-bottom: 0; }
+  .d-cat-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    border-bottom: 1.6px solid rgba(250, 204, 21, 0.6);
+    padding-bottom: 1mm;
+    margin-bottom: 1.5mm;
+  }
+  .d-cat-title {
+    font-size: 13pt;
+    font-weight: 900;
+    color: #FACC15;
+  }
+  .d-col-labels {
+    display: grid;
+    grid-template-columns: 16.5mm 16.5mm;
+    gap: 1.8mm;
+    text-align: center;
+    font-size: 7.4pt;
+    font-weight: 800;
+    color: #E4E4E7;
+    white-space: nowrap;
+  }
+  .d-col-labels.single { grid-template-columns: 15mm; }
+
+  .d-list { display: flex; flex-direction: column; gap: 0.95mm; }
+  .d-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 2mm;
+    padding-bottom: 0.9mm;
+    border-bottom: 1px dotted rgba(255,255,255,0.14);
+  }
+  .d-row:last-child { border-bottom: none; padding-bottom: 0; }
+
+  .d-name {
+    font-size: 10pt;
+    font-weight: 800;
+    color: #FFFFFF;
+    line-height: 1.2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .d-prices {
+    display: grid;
+    grid-template-columns: 16.5mm 16.5mm;
+    gap: 1.8mm;
+    flex-shrink: 0;
+    text-align: center;
+  }
+  .d-prices.single { grid-template-columns: 15mm; }
+  .d-price {
+    font-size: 10.6pt;
+    font-weight: 900;
+    color: #FFFFFF;
+    white-space: nowrap;
+  }
+  .d-price.gold { color: #FACC15; }
+  .d-price small { font-size: 7.4pt; font-weight: 700; color: #A1A1AA; }
+
+  .d-note {
+    margin-top: 1mm;
+    font-size: 7.4pt;
+    color: #FDE047;
+    font-weight: 700;
+  }
+
+  .d-mini-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1.4mm 3.5mm;
+  }
+  .d-mini-cell {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1.5mm;
+    padding-bottom: 1.1mm;
+    border-bottom: 1px dotted rgba(255,255,255,0.14);
+  }
+  .d-mini-cell .d-name { font-size: 9.6pt; }
+  .d-mini-cell .d-price { font-size: 10.2pt; }
+
+  .d-qr-strip {
+    display: flex;
+    align-items: center;
+    gap: 3mm;
+    background: rgba(255,255,255,0.05);
+    border: 1.4px solid rgba(250, 204, 21, 0.5);
+    border-radius: 10px;
+    padding: 2.6mm 3.2mm;
+  }
+  .d-qr-strip img {
+    width: 19mm; height: 19mm;
+    background: #fff; padding: 1.2mm; border-radius: 6px; flex-shrink: 0;
+  }
+  .d-qr-info { font-size: 8.1pt; line-height: 1.45; color: #E4E4E7; font-weight: 600; }
+  .d-qr-info strong { color: #FACC15; font-size: 9.8pt; display: block; margin-bottom: 0.5mm; }
+
+    .opt1-head { position: relative; z-index: 6; max-width: 112mm; margin-bottom: 2.5mm; }
+    .opt1-brand { display: flex; align-items: center; gap: 2.5mm; margin-bottom: 0.8mm; }
+    .opt1-brand img { width: 9.5mm; height: 9.5mm; border-radius: 50%; border: 1.6px solid #FACC15; }
+    .opt1-brand span { font-size: 11pt; font-weight: 900; color: #FACC15; }
+    .opt1-title { font-family: 'ThmanyahSerif', 'ThmanyahSans', serif; font-size: 26pt; font-weight: 900; line-height: 1; color: #FFFFFF; letter-spacing: 2px; }
+    .opt1-sub { font-size: 8.6pt; color: #E4E4E7; margin-top: 1.2mm; font-weight: 700; }
+    .opt1-left-spacer { height: 32mm; }
+    .plates-pair { display: flex; align-items: center; justify-content: center; gap: 5mm; margin: 1mm 0; }
+    .plates-pair img { width: 39mm; filter: drop-shadow(0 12px 18px rgba(0, 0, 0, 0.9)); }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <span><strong>الخيار الأول — تصميم جانبي فاخر (صفحة واحدة A4)</strong> <small id="sync-status" style="color:#FACC15;margin-right:8px;"></small></span>
+    <button onclick="window.print()">طباعة / حفظ كـ PDF (A4)</button>
+  </div>
+  <section class="a4-page">
+    <div class="inner-frame">
+      <img class="plate-cutout" src="/images/menu-cutouts/plate-pizza.png" style="width:52mm; top:-6mm; left:-5mm;" alt="" />
+      <img class="plate-cutout" src="/images/menu-cutouts/plate-shawarma.png" style="width:44mm; top:16mm; left:24mm;" alt="" />
+      <div class="opt1-head">
+        <div class="opt1-brand"><img src="/logo-icon.svg" alt="MEEM" /><span>مطعم ميم | MEEM</span></div>
+        <div class="opt1-title">MENU <span style="font-size:15pt;color:#FACC15;font-family:ThmanyahSans;">المنيو</span></div>
+        <div class="opt1-sub">تحضير طازج يومياً • توصيل سريع • <span dir="ltr" style="display:inline-block">0539 550 554</span></div>
+      </div>
+      <div class="cols">
+        <div class="col-flex">
+          
+    <div class="d-cat" data-cat-id="pizza">
+      <div class="d-cat-head">
+        <div class="d-cat-title">قسم البيتزا</div>
+        <div class="d-col-labels ">
+          <span>صغير</span>
+          <span>كبير</span>
+        </div>
+      </div>
+      <div class="d-list" id="cat-pizza">
+        
+    <div class="d-row">
+      <div class="d-name">بيتزا خضار</div>
+      <div class="d-prices ">
+        <span class="d-price">10<small> ﷼</small></span>
+        <span class="d-price gold">15<small> ﷼</small></span>
+      </div>
+    </div>
+  
+    <div class="d-row">
+      <div class="d-name">بيتزا نقانق</div>
+      <div class="d-prices ">
+        <span class="d-price">10<small> ﷼</small></span>
+        <span class="d-price gold">15<small> ﷼</small></span>
+      </div>
+    </div>
+  
+    <div class="d-row">
+      <div class="d-name">بيتزا برجر لحم</div>
+      <div class="d-prices ">
+        <span class="d-price">10<small> ﷼</small></span>
+        <span class="d-price gold">15<small> ﷼</small></span>
+      </div>
+    </div>
+  
+    <div class="d-row">
+      <div class="d-name">بيتزا برجر دجاج</div>
+      <div class="d-prices ">
+        <span class="d-price">10<small> ﷼</small></span>
+        <span class="d-price gold">15<small> ﷼</small></span>
+      </div>
+    </div>
+  
+    <div class="d-row">
+      <div class="d-name">بيتزا جبن سائل</div>
+      <div class="d-prices ">
+        <span class="d-price">15<small> ﷼</small></span>
+        <span class="d-price gold">20<small> ﷼</small></span>
+      </div>
+    </div>
+  
+    <div class="d-row">
+      <div class="d-name">بيتزا ببروني</div>
+      <div class="d-prices ">
+        <span class="d-price">15<small> ﷼</small></span>
+        <span class="d-price gold">20<small> ﷼</small></span>
+      </div>
+    </div>
+  
+    <div class="d-row">
+      <div class="d-name">بيتزا عش البلبل</div>
+      <div class="d-prices ">
+        <span class="d-price">15<small> ﷼</small></span>
+        <span class="d-price gold">20<small> ﷼</small></span>
+      </div>
+    </div>
+  
+    <div class="d-row">
+      <div class="d-name">بيتزا دجاج رانش</div>
+      <div class="d-prices ">
+        <span class="d-price">15<small> ﷼</small></span>
+        <span class="d-price gold">20<small> ﷼</small></span>
+      </div>
+    </div>
+  
+    <div class="d-row">
+      <div class="d-name">بيتزا دجاج بربيكيو</div>
+      <div class="d-prices ">
+        <span class="d-price">15<small> ﷼</small></span>
+        <span class="d-price gold">20<small> ﷼</small></span>
+      </div>
+    </div>
+  
+    <div class="d-row">
+      <div class="d-name">بيتزا شاورما دجاج</div>
+      <div class="d-prices ">
+        <span class="d-price">15<small> ﷼</small></span>
+        <span class="d-price gold">20<small> ﷼</small></span>
+      </div>
+    </div>
+  
+    <div class="d-row">
+      <div class="d-name">بيتزا قطع دجاج</div>
+      <div class="d-prices ">
+        <span class="d-price">15<small> ﷼</small></span>
+        <span class="d-price gold">20<small> ﷼</small></span>
+      </div>
+    </div>
+  
+      </div>
+      
+    </div>
+  
+          
+    <div class="d-cat" data-cat-id="shawarma">
+      <div class="d-cat-head">
+        <div class="d-cat-title">قسم الشاورما</div>
+        <div class="d-col-labels ">
+          <span>بدون جبن</span>
+          <span>مع جبن</span>
+        </div>
+      </div>
+      <div class="d-list" id="cat-shawarma">
+        
+    <div class="d-row">
+      <div class="d-name">شاورما عادي</div>
+      <div class="d-prices ">
+        <span class="d-price">6<small> ﷼</small></span>
+        <span class="d-price gold">7<small> ﷼</small></span>
+      </div>
+    </div>
+  
+    <div class="d-row">
+      <div class="d-name">شاورما صاروخ</div>
+      <div class="d-prices ">
+        <span class="d-price">11<small> ﷼</small></span>
+        <span class="d-price gold">12<small> ﷼</small></span>
+      </div>
+    </div>
+  
+    <div class="d-row">
+      <div class="d-name">شاورما عربي</div>
+      <div class="d-prices ">
+        <span class="d-price">15<small> ﷼</small></span>
+        <span class="d-price gold">16<small> ﷼</small></span>
+      </div>
+    </div>
+  
+      </div>
+      
+    </div>
+  
+          
+    <div class="d-cat" data-cat-id="burgers">
+      <div class="d-cat-head">
+        <div class="d-cat-title">قسم البرجر</div>
+        <div class="d-col-labels ">
+          <span>ساندوتش</span>
+          <span>وجبة</span>
+        </div>
+      </div>
+      <div class="d-list" id="cat-burgers">
+        
+    <div class="d-row">
+      <div class="d-name">برجر دجاج</div>
+      <div class="d-prices ">
+        <span class="d-price">7<small> ﷼</small></span>
+        <span class="d-price gold">12<small> ﷼</small></span>
+      </div>
+    </div>
+  
+    <div class="d-row">
+      <div class="d-name">برجر لحم</div>
+      <div class="d-prices ">
+        <span class="d-price">8<small> ﷼</small></span>
+        <span class="d-price gold">14<small> ﷼</small></span>
+      </div>
+    </div>
+  
+    <div class="d-row">
+      <div class="d-name">برجر كرسبي</div>
+      <div class="d-prices ">
+        <span class="d-price">9<small> ﷼</small></span>
+        <span class="d-price gold">15<small> ﷼</small></span>
+      </div>
+    </div>
+  
+      </div>
+      <div class="d-note">الوجبة تشمل بطاطس ومشروب غازي</div>
+    </div>
+  
+          
+    <div class="d-cat" data-cat-id="kudu">
+      <div class="d-cat-head">
+        <div class="d-cat-title">الكودو والمسحب</div>
+        <div class="d-col-labels ">
+          <span>عادي</span>
+          <span>وجبة</span>
+        </div>
+      </div>
+      <div class="d-list" id="cat-kudu">
+        
+    <div class="d-row">
+      <div class="d-name">كودو دجاج</div>
+      <div class="d-prices ">
+        <span class="d-price">8<small> ﷼</small></span>
+        <span class="d-price gold">13<small> ﷼</small></span>
+      </div>
+    </div>
+  
+    <div class="d-row">
+      <div class="d-name">كودو بطاطس</div>
+      <div class="d-prices ">
+        <span class="d-price">10<small> ﷼</small></span>
+        <span class="d-price gold">15<small> ﷼</small></span>
+      </div>
+    </div>
+  
+    <div class="d-row">
+      <div class="d-name">كودو كرسبي</div>
+      <div class="d-prices ">
+        <span class="d-price">11<small> ﷼</small></span>
+        <span class="d-price gold">16<small> ﷼</small></span>
+      </div>
+    </div>
+  
+    <div class="d-row">
+      <div class="d-name">ساندوتش مسحب</div>
+      <div class="d-prices ">
+        <span class="d-price">11<small> ﷼</small></span>
+        <span class="d-price gold">16<small> ﷼</small></span>
+      </div>
+    </div>
+  
+      </div>
+      
+    </div>
+  
+        </div>
+        <div class="col-flex">
+          <div>
+            <div class="opt1-left-spacer"></div>
+            
+    <div class="d-cat" data-cat-id="broasted">
+      <div class="d-cat-head">
+        <div class="d-cat-title">قسم البروستد</div>
+        <div class="d-col-labels ">
+          <span>عادي</span>
+          <span>حار</span>
+        </div>
+      </div>
+      <div class="d-list" id="cat-broasted">
+        
+    <div class="d-row">
+      <div class="d-name">بروستد ميم</div>
+      <div class="d-prices ">
+        <span class="d-price">17<small> ﷼</small></span>
+        <span class="d-price gold">18<small> ﷼</small></span>
+      </div>
+    </div>
+  
+      </div>
+      
+    </div>
+  
+            
+    <div class="d-cat" data-cat-id="fries">
+      <div class="d-cat-head">
+        <div class="d-cat-title">قسم البطاطس</div>
+        <div class="d-col-labels ">
+          <span>صغير</span>
+          <span>كبير</span>
+        </div>
+      </div>
+      <div class="d-list" id="cat-fries">
+        
+    <div class="d-row">
+      <div class="d-name">بطاطس عادي</div>
+      <div class="d-prices ">
+        <span class="d-price">5<small> ﷼</small></span>
+        <span class="d-price gold">10<small> ﷼</small></span>
+      </div>
+    </div>
+  
+    <div class="d-row">
+      <div class="d-name">بطاطس وجز بصوص شيدر</div>
+      <div class="d-prices ">
+        <span class="d-price">7<small> ﷼</small></span>
+        <span class="d-price gold">12<small> ﷼</small></span>
+      </div>
+    </div>
+  
+    <div class="d-row">
+      <div class="d-name">فرايز شيكن</div>
+      <div class="d-prices ">
+        <span class="d-price">11<small> ﷼</small></span>
+        <span class="d-price gold">17<small> ﷼</small></span>
+      </div>
+    </div>
+  
+      </div>
+      
+    </div>
+  
+            
+    <div class="d-cat" data-cat-id="fatayer">
+      <div class="d-cat-head">
+        <div class="d-cat-title">قسم الفطائر</div>
+        <div class="d-col-labels ">
+          <span>فطيرة مدورة</span>
+          <span>فطيرة كبيرة</span>
+        </div>
+      </div>
+      <div class="d-list" id="cat-fatayer">
+        
+    <div class="d-row">
+      <div class="d-name">فطيرة لبنة</div>
+      <div class="d-prices ">
+        <span class="d-price">5<small> ﷼</small></span>
+        <span class="d-price gold">8<small> ﷼</small></span>
+      </div>
+    </div>
+  
+    <div class="d-row">
+      <div class="d-name">فطيرة جبن</div>
+      <div class="d-prices ">
+        <span class="d-price">5<small> ﷼</small></span>
+        <span class="d-price gold">8<small> ﷼</small></span>
+      </div>
+    </div>
+  
+    <div class="d-row">
+      <div class="d-name">فطيرة بيض</div>
+      <div class="d-prices ">
+        <span class="d-price">5<small> ﷼</small></span>
+        <span class="d-price gold">8<small> ﷼</small></span>
+      </div>
+    </div>
+  
+    <div class="d-row">
+      <div class="d-name">فطيرة دجاج</div>
+      <div class="d-prices ">
+        <span class="d-price">6<small> ﷼</small></span>
+        <span class="d-price gold">10<small> ﷼</small></span>
+      </div>
+    </div>
+  
+    <div class="d-row">
+      <div class="d-name">فطيرة فلافل</div>
+      <div class="d-prices ">
+        <span class="d-price">6<small> ﷼</small></span>
+        <span class="d-price gold">10<small> ﷼</small></span>
+      </div>
+    </div>
+  
+      </div>
+      
+    </div>
+  
+            
+    <div class="d-cat" data-cat-id="sauces">
+      <div class="d-cat-head">
+        <div class="d-cat-title">قسم الصوصات</div>
+        <div class="d-col-labels single"><span>السعر</span></div>
+      </div>
+      <div class="d-mini-grid" id="cat-sauces">
+        
+            <div class="d-mini-cell">
+              <span class="d-name">صوص رانش</span>
+              <span class="d-price gold">2<small> ﷼</small></span>
+            </div>
+          
+            <div class="d-mini-cell">
+              <span class="d-name">صوص شيدر</span>
+              <span class="d-price gold">2<small> ﷼</small></span>
+            </div>
+          
+            <div class="d-mini-cell">
+              <span class="d-name">صوص ديناميت</span>
+              <span class="d-price gold">2<small> ﷼</small></span>
+            </div>
+          
+            <div class="d-mini-cell">
+              <span class="d-name">صوص باربكيو</span>
+              <span class="d-price gold">2<small> ﷼</small></span>
+            </div>
+          
+      </div>
+    </div>
+  
+            
+    <div class="d-cat" data-cat-id="drinks">
+      <div class="d-cat-head">
+        <div class="d-cat-title">المشروبات</div>
+        <div class="d-col-labels single"><span>السعر</span></div>
+      </div>
+      <div class="d-mini-grid" id="cat-drinks">
+        
+            <div class="d-mini-cell">
+              <span class="d-name">مياه</span>
+              <span class="d-price gold">1<small> ﷼</small></span>
+            </div>
+          
+            <div class="d-mini-cell">
+              <span class="d-name">حمضيات صغير </span>
+              <span class="d-price gold">2<small> ﷼</small></span>
+            </div>
+          
+            <div class="d-mini-cell">
+              <span class="d-name">ببسي صغير</span>
+              <span class="d-price gold">2<small> ﷼</small></span>
+            </div>
+          
+            <div class="d-mini-cell">
+              <span class="d-name">عصير ربيع</span>
+              <span class="d-price gold">2<small> ﷼</small></span>
+            </div>
+          
+            <div class="d-mini-cell">
+              <span class="d-name">بيبسي</span>
+              <span class="d-price gold">2.5<small> ﷼</small></span>
+            </div>
+          
+            <div class="d-mini-cell">
+              <span class="d-name">حمضيات</span>
+              <span class="d-price gold">2.5<small> ﷼</small></span>
+            </div>
+          
+            <div class="d-mini-cell">
+              <span class="d-name">حمضيات كبير 2 لتر </span>
+              <span class="d-price gold">10<small> ﷼</small></span>
+            </div>
+          
+            <div class="d-mini-cell">
+              <span class="d-name">ببسي كبير 2 لتر</span>
+              <span class="d-price gold">10<small> ﷼</small></span>
+            </div>
+          
+      </div>
+    </div>
+  
+          </div>
+          <div class="plates-pair">
+            <img src="/images/menu-cutouts/plate-burger.png" alt="Burger" />
+            <img src="/images/menu-cutouts/plate-fries.png" alt="Fries" />
+          </div>
+          <div class="d-qr-strip">
+            <img src="/meem-qr.png" alt="QR" />
+            <div class="d-qr-info">
+              <strong>امسح الكود للطلب السريع</strong>
+              الجوال: <span dir="ltr" style="display:inline-block">0539 550 554</span> • <span dir="ltr" style="display:inline-block">@meem.sa00</span><br/>
+              كاش / شبكة / دفع جزئي • حد التوصيل: 25 ﷼
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+  
+<script>
+(async function syncLiveMenuForPrint() {
+  const DEFAULTS = [{"id":"item-1796846169202","category":"drinks","nameAr":"حمضيات صغير ","price":2,"available":true,"variants":[{"labelAr":"حجم قياسي","price":2}]},{"id":"item-1796846006627","category":"drinks","nameAr":"حمضيات كبير 2 لتر ","price":10,"available":true,"variants":[{"labelAr":"كبير","price":10}]},{"id":"item-1796845965587","category":"drinks","nameAr":"ببسي صغير","price":2,"available":true,"variants":[{"labelAr":"حجم قياسي","price":2}]},{"id":"item-1796845714457","category":"drinks","nameAr":"ببسي كبير 2 لتر","price":10,"available":true,"variants":[{"labelAr":"حجم قياسي","price":10}]},{"id":"pizza-veggie","category":"pizza","nameAr":"بيتزا خضار","price":10,"available":true,"variants":[{"labelAr":"صغير","price":10},{"labelAr":"كبير","price":15}]},{"id":"pizza-hotdog","category":"pizza","nameAr":"بيتزا نقانق","price":10,"available":true,"variants":[{"labelAr":"صغير","price":10},{"labelAr":"كبير","price":15}]},{"id":"pizza-beef-burger","category":"pizza","nameAr":"بيتزا برجر لحم","price":10,"available":true,"variants":[{"labelAr":"صغير","price":10},{"labelAr":"كبير","price":15}]},{"id":"pizza-liquid-cheese","category":"pizza","nameAr":"بيتزا جبن سائل","price":15,"available":true,"variants":[{"labelAr":"صغير","price":15},{"labelAr":"كبير","price":20}]},{"id":"pizza-pepperoni","category":"pizza","nameAr":"بيتزا ببروني","price":15,"available":true,"variants":[{"labelAr":"صغير","price":15},{"labelAr":"كبير","price":20}]},{"id":"pizza-ash-albulbul","category":"pizza","nameAr":"بيتزا عش البلبل","price":15,"available":true,"variants":[{"labelAr":"صغير","price":15},{"labelAr":"كبير","price":20}]},{"id":"pizza-chicken-ranch","category":"pizza","nameAr":"بيتزا دجاج رانش","price":15,"available":true,"variants":[{"labelAr":"صغير","price":15},{"labelAr":"كبير","price":20}]},{"id":"pizza-chicken-bbq","category":"pizza","nameAr":"بيتزا دجاج بربيكيو","price":15,"available":true,"variants":[{"labelAr":"صغير","price":15},{"labelAr":"كبير","price":20}]},{"id":"pizza-chicken-shawarma","category":"pizza","nameAr":"بيتزا شاورما دجاج","price":15,"available":true,"variants":[{"labelAr":"صغير","price":15},{"labelAr":"كبير","price":20}]},{"id":"pizza-chicken-chunks","category":"pizza","nameAr":"بيتزا قطع دجاج","price":15,"available":true,"variants":[{"labelAr":"صغير","price":15},{"labelAr":"كبير","price":20}]},{"id":"pizza-chicken-burger","category":"pizza","nameAr":"بيتزا برجر دجاج","price":10,"available":true,"variants":[{"labelAr":"صغير","price":10},{"labelAr":"كبير","price":15}]},{"id":"shawarma-regular","category":"shawarma","nameAr":"شاورما عادي","price":6,"available":true,"variants":[{"labelAr":"بدون جبن","price":6},{"labelAr":"مع إضافة جبن (+1 ﷼)","price":7}]},{"id":"shawarma-sarookh","category":"shawarma","nameAr":"شاورما صاروخ","price":11,"available":true,"variants":[{"labelAr":"بدون جبن","price":11},{"labelAr":"مع إضافة جبن (+1 ﷼)","price":12}]},{"id":"shawarma-arabi","category":"shawarma","nameAr":"شاورما عربي","price":15,"available":true,"variants":[{"labelAr":"بدون جبن","price":15},{"labelAr":"مع إضافة جبن (+1 ﷼)","price":16}]},{"id":"burger-chicken","category":"burgers","nameAr":"برجر دجاج","price":7,"available":true,"variants":[{"labelAr":"ساندوتش عادي","price":7},{"labelAr":"وجبة (مع بطاطس ومشروب)","price":12}]},{"id":"burger-beef","category":"burgers","nameAr":"برجر لحم","price":8,"available":true,"variants":[{"labelAr":"ساندوتش عادي","price":8},{"labelAr":"وجبة (مع بطاطس ومشروب)","price":14}]},{"id":"burger-crispy","category":"burgers","nameAr":"برجر كرسبي","price":9,"available":true,"variants":[{"labelAr":"ساندوتش عادي","price":9},{"labelAr":"وجبة (مع بطاطس ومشروب)","price":15}]},{"id":"kudu-chicken","category":"kudu","nameAr":"كودو دجاج","price":8,"available":true,"variants":[{"labelAr":"عادي (بدون وجبة)","price":8},{"labelAr":"وجبة (مع بطاطس ومشروب)","price":13}]},{"id":"kudu-fries","category":"kudu","nameAr":"كودو بطاطس","price":10,"available":true,"variants":[{"labelAr":"عادي (بدون وجبة)","price":10},{"labelAr":"وجبة (مع بطاطس ومشروب)","price":15}]},{"id":"kudu-crispy","category":"kudu","nameAr":"كودو كرسبي","price":11,"available":true,"variants":[{"labelAr":"عادي (بدون وجبة)","price":11},{"labelAr":"وجبة (مع بطاطس ومشروب)","price":16}]},{"id":"musahab-sandwich","category":"kudu","nameAr":"ساندوتش مسحب","price":11,"available":true,"variants":[{"labelAr":"عادي (بدون وجبة)","price":11},{"labelAr":"وجبة (مع بطاطس ومشروب)","price":16}]},{"id":"broasted-chicken","category":"broasted","nameAr":"بروستد ميم","price":17,"available":true,"variants":[{"labelAr":"عادي","price":17},{"labelAr":"حار","price":18}]},{"id":"fatayer-labneh","category":"fatayer","nameAr":"فطيرة لبنة","price":5,"available":true,"variants":[{"labelAr":"صغير (خبز مدور)","price":5},{"labelAr":"كبير (خبز كبير)","price":8}]},{"id":"fatayer-cheese","category":"fatayer","nameAr":"فطيرة جبن","price":5,"available":true,"variants":[{"labelAr":"صغير (خبز مدور)","price":5},{"labelAr":"كبير (خبز كبير)","price":8}]},{"id":"fatayer-chicken","category":"fatayer","nameAr":"فطيرة دجاج","price":6,"available":true,"variants":[{"labelAr":"صغير (خبز مدور)","price":6},{"labelAr":"كبير (خبز كبير)","price":10}]},{"id":"fatayer-falafel","category":"fatayer","nameAr":"فطيرة فلافل","price":6,"available":true,"variants":[{"labelAr":"صغير (خبز مدور)","price":6},{"labelAr":"كبير (خبز كبير)","price":10}]},{"id":"fatayer-egg","category":"fatayer","nameAr":"فطيرة بيض","price":5,"available":true,"variants":[{"labelAr":"صغير (خبز مدور)","price":5},{"labelAr":"كبير (خبز كبير)","price":8}]},{"id":"fries-chicken","category":"fries","nameAr":"فرايز شيكن","price":11,"available":true,"variants":[{"labelAr":"صغير","price":11},{"labelAr":"كبير","price":17}]},{"id":"fries-wedges-cheddar","category":"fries","nameAr":"بطاطس وجز بصوص شيدر","price":7,"available":true,"variants":[{"labelAr":"صغير","price":7},{"labelAr":"كبير","price":12}]},{"id":"fries-classic","category":"fries","nameAr":"بطاطس عادي","price":5,"available":true,"variants":[{"labelAr":"عادي","price":5},{"labelAr":"كبير","price":10}]},{"id":"sauce-ranch","category":"sauces","nameAr":"صوص رانش","price":2,"available":true,"variants":[{"labelAr":"علبة صوص","price":2}]},{"id":"sauce-cheddar","category":"sauces","nameAr":"صوص شيدر","price":2,"available":true,"variants":[{"labelAr":"علبة صوص","price":2}]},{"id":"sauce-dynamite","category":"sauces","nameAr":"صوص ديناميت","price":2,"available":true,"variants":[{"labelAr":"علبة صوص","price":2}]},{"id":"sauce-bbq","category":"sauces","nameAr":"صوص باربكيو","price":2,"available":true,"variants":[{"labelAr":"علبة صوص","price":2}]},{"id":"drink-pepsi","category":"drinks","nameAr":"بيبسي","price":2.5,"available":true,"variants":[{"labelAr":"علبة باردة","price":2.5}]},{"id":"drink-citrus","category":"drinks","nameAr":"حمضيات","price":2.5,"available":true,"variants":[{"labelAr":"علبة باردة","price":2.5}]},{"id":"drink-rabie","category":"drinks","nameAr":"عصير ربيع","price":2,"available":true,"variants":[{"labelAr":"عبوة باردة","price":2}]},{"id":"drink-water","category":"drinks","nameAr":"مياه","price":1,"available":true,"variants":[{"labelAr":"عبوة مياه","price":1}]}];
+  const escHtml = (s) => String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  const getMin = (it) => (Array.isArray(it.variants) && it.variants.length) ? Math.min(...it.variants.map(v => Number(v.price) || 0)) : (Number(it.price) || 0);
+  const renderRowHtml = (item) => {
+    const vars = Array.isArray(item.variants) ? item.variants : [];
+    const p1 = vars[0] ? Number(vars[0].price) : Number(item.price);
+    const p2 = vars[1] ? Number(vars[1].price) : null;
+    return '<div class="d-row"><div class="d-name">' + escHtml(item.nameAr) + '</div><div class="d-prices ' + (p2 === null ? 'single' : '') + '"><span class="d-price">' + p1 + '<small> ﷼</small></span>' + (p2 !== null ? '<span class="d-price gold">' + p2 + '<small> ﷼</small></span>' : '') + '</div></div>';
+  };
+  const renderMiniHtml = (item) => {
+    const vars = Array.isArray(item.variants) ? item.variants : [];
+    const p = vars[0] ? Number(vars[0].price) : Number(item.price);
+    return '<div class="d-mini-cell"><span class="d-name">' + escHtml(item.nameAr) + '</span><span class="d-price gold">' + p + '<small> ﷼</small></span></div>';
+  };
+
+  try {
+    let sortMode = 'price_asc';
+    let mergedItems = null;
+
+    const [setRes, itemRes] = await Promise.all([
+      fetch('/.herenow/data/store_settings?limit=10', { cache: 'no-store' }),
+      fetch('/.herenow/data/menu_items?limit=100', { cache: 'no-store' })
+    ]);
+
+    if (setRes.ok && itemRes.ok) {
+      const setJson = await setRes.json();
+      const itemJson = await itemRes.json();
+      const mainSet = (setJson.records || []).find(r => r?.data?.setting_key === 'main')?.data || (setJson.records || [])[0]?.data || {};
+      sortMode = mainSet.appearance?.menuSortMode || 'price_asc';
+
+      const remoteMap = new Map();
+      for (const rec of (itemJson.records || [])) {
+        const p = rec?.data?.payload;
+        const k = rec?.data?.item_key || p?.id;
+        if (k && p) remoteMap.set(k, p);
+      }
+
+      const defMap = new Map(DEFAULTS.map(i => [i.id, i]));
+      const order = Array.isArray(mainSet.item_order) && mainSet.item_order.length ? mainSet.item_order : DEFAULTS.map(i => i.id);
+      const seen = new Set();
+      const out = [];
+      for (const id of order) {
+        if (seen.has(id)) continue;
+        const it = remoteMap.get(id) || defMap.get(id);
+        if (it) { out.push(it); seen.add(id); }
+      }
+      for (const [id, it] of remoteMap.entries()) {
+        if (!seen.has(id)) { out.push(it); seen.add(id); }
+      }
+      mergedItems = out;
+    } else {
+      const localRaw = localStorage.getItem('meem_store_config_v2');
+      if (localRaw) {
+        const parsed = JSON.parse(localRaw);
+        sortMode = parsed.appearance?.menuSortMode || 'price_asc';
+        if (Array.isArray(parsed.items)) mergedItems = parsed.items;
+      }
+    }
+
+    if (!mergedItems) return;
+    const avail = mergedItems.filter(i => i.available !== false);
+
+    for (const catId of ['pizza','shawarma','burgers','kudu','broasted','fries','fatayer','sauces','drinks']) {
+      const el = document.getElementById('cat-' + catId);
+      if (!el) continue;
+      let list = avail.filter(i => i.category === catId);
+      if (sortMode !== 'custom') {
+        list = [...list].sort((a, b) => getMin(a) - getMin(b));
+      }
+      const isMini = el.classList.contains('d-mini-grid');
+      el.innerHTML = list.map(isMini ? renderMiniHtml : renderRowHtml).join('');
+    }
+    const statusEl = document.getElementById('sync-status');
+    if (statusEl) {
+      statusEl.textContent = sortMode === 'custom' ? '• متزامن (ترتيب مخصص)' : '• متزامن (الأرخص ← الأغلى)';
+    }
+  } catch (e) {
+    // keep static fallback on offline file:// open
+  }
+})();
+</script>
+
+</body>
+</html>

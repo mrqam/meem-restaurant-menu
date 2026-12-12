@@ -55,9 +55,16 @@ export default function OrderMenuView({
     return CATEGORIES.filter((c) => c.id === activeCategory);
   }, [activeCategory]);
 
+  const getItemMinPrice = (item) => {
+    if (Array.isArray(item.variants) && item.variants.length > 0) {
+      return Math.min(...item.variants.map((v) => Number(v.price) || 0));
+    }
+    return Number(item.price) || 0;
+  };
+
   const getItemsForCategory = (catId) => {
     const q = searchQuery.trim().toLowerCase();
-    return items.filter((item) => {
+    const list = items.filter((item) => {
       const inCat = catId === 'featured' ? item.featured : item.category === catId;
       const matchesQ =
         !q ||
@@ -66,6 +73,10 @@ export default function OrderMenuView({
         (item.descAr && item.descAr.toLowerCase().includes(q));
       return inCat && matchesQ;
     });
+    if (ui.menuSortMode !== 'custom') {
+      return [...list].sort((a, b) => getItemMinPrice(a) - getItemMinPrice(b));
+    }
+    return list;
   };
 
   const formatPriceBadge = (item) => {

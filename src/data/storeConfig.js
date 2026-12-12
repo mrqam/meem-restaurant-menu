@@ -14,6 +14,7 @@ export const DEFAULT_THEME = {
 export const DEFAULT_APPEARANCE = {
   appearanceVersion: 2,
   menuLayout: 'list', // 'list' (horizontal cards) | 'grid' (2-col vertical cards)
+  menuSortMode: 'price_asc', // 'price_asc' | 'custom'
   cardRadius: 'rounded', // 'sharp' | 'rounded' | 'pill'
   showPromoCarousel: false, // hidden by default, toggleable in admin
   showCategoriesGrid: true,

@@ -491,7 +491,10 @@ export const MENU_ITEMS = [
     descEn: 'Crispy fries loaded with tender chicken bites, melted cheddar, and MEEM sauce.',
     image: '/images/products/fries-chicken.jpg',
     price: 11,
-    variants: [{ labelAr: 'حجم قياسي', labelEn: 'Standard', price: 11 }],
+    variants: [
+      { labelAr: 'صغير', labelEn: 'Small', price: 11 },
+      { labelAr: 'كبير', labelEn: 'Large', price: 17 },
+    ],
   },
   {
     id: 'fries-wedges-cheddar',
