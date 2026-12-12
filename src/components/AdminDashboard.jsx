@@ -26,7 +26,6 @@ import {
   ShoppingCart,
   AlertTriangle,
   Image as ImageIcon,
-  ArrowUpDown,
   Printer,
   ExternalLink,
 } from 'lucide-react';
@@ -193,43 +192,6 @@ export default function AdminDashboard({
       return catMatch && qMatch;
     });
   }, [items, search, filterCat]);
-
-  const getItemMinPrice = (item) => {
-    if (Array.isArray(item.variants) && item.variants.length > 0) {
-      return Math.min(...item.variants.map((v) => Number(v.price) || 0));
-    }
-    return Number(item.price) || 0;
-  };
-
-  const handleSortByPriceAsc = async () => {
-    const sorted = [...items].sort((a, b) => {
-      if (a.category === b.category) {
-        return getItemMinPrice(a) - getItemMinPrice(b);
-      }
-      return 0;
-    });
-    await onSaveItems(sorted);
-  };
-
-  const handleMoveItem = async (id, direction) => {
-    const visibleList = filteredItems;
-    const visIdx = visibleList.findIndex((i) => i.id === id);
-    if (visIdx === -1) return;
-    const targetVisIdx = visIdx + direction;
-    if (targetVisIdx < 0 || targetVisIdx >= visibleList.length) return;
-
-    const targetId = visibleList[targetVisIdx].id;
-    const next = [...items];
-    const idxA = next.findIndex((i) => i.id === id);
-    const idxB = next.findIndex((i) => i.id === targetId);
-    if (idxA === -1 || idxB === -1) return;
-
-    [next[idxA], next[idxB]] = [next[idxB], next[idxA]];
-    if (uiAppearance.menuSortMode !== 'custom' && onSaveAppearance) {
-      onSaveAppearance({ ...uiAppearance, menuSortMode: 'custom' });
-    }
-    await onSaveItems(next);
-  };
 
   const handleToggleAvailable = (id) => {
     onSaveItems(
@@ -536,53 +498,8 @@ export default function AdminDashboard({
               </select>
             </div>
 
-            {/* Sort Mode & Quick Ascending Price Sort Bar */}
-            <div className="bg-white rounded-2xl border border-meem-200 p-3.5 flex flex-wrap items-center justify-between gap-2.5 shadow-sm">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs font-black text-meem-800 flex items-center gap-1.5">
-                  <ArrowUpDown className="w-4 h-4 text-gold-600" />
-                  {isAr ? 'ترتيب المنيو والمطبوعات:' : 'Menu Sort Order:'}
-                </span>
-                <div className="inline-flex rounded-xl bg-meem-100 p-1 gap-1">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onSaveAppearance?.({ ...uiAppearance, menuSortMode: 'price_asc' })
-                    }
-                    className={`px-3 py-1.5 rounded-lg text-[11px] font-black transition-all ${
-                      uiAppearance.menuSortMode !== 'custom'
-                        ? 'bg-meem-950 text-gold-400 shadow-sm'
-                        : 'text-meem-600 hover:text-meem-950'
-                    }`}
-                  >
-                    {isAr ? 'الأرخص ← الأغلى (تلقائي)' : 'Price: Low to High'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onSaveAppearance?.({ ...uiAppearance, menuSortMode: 'custom' })
-                    }
-                    className={`px-3 py-1.5 rounded-lg text-[11px] font-black transition-all ${
-                      uiAppearance.menuSortMode === 'custom'
-                        ? 'bg-meem-950 text-gold-400 shadow-sm'
-                        : 'text-meem-600 hover:text-meem-950'
-                    }`}
-                  >
-                    {isAr ? 'ترتيب يدوي مخصص' : 'Custom Order'}
-                  </button>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={handleSortByPriceAsc}
-                className="px-3 py-1.5 rounded-xl bg-gold-400/20 hover:bg-gold-400/35 text-meem-950 text-[11px] font-black transition-colors"
-              >
-                {isAr ? 'ترتيب الأصناف تصاعدياً حسب السعر' : 'Sort Items Low → High'}
-              </button>
-            </div>
-
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {filteredItems.map((item, idx) => {
+              {filteredItems.map((item) => {
                 const prices =
                   item.variants && item.variants.length > 0
                     ? item.variants.map((v) => Number(v.price) || 0)
@@ -629,26 +546,6 @@ export default function AdminDashboard({
                     </div>
                   </div>
                   <div className="flex items-center gap-1">
-                    <div className="flex flex-col gap-0.5">
-                      <button
-                        type="button"
-                        disabled={idx === 0}
-                        onClick={() => handleMoveItem(item.id, -1)}
-                        title={isAr ? 'تحريك للأعلى' : 'Move Up'}
-                        className="w-6 h-5 rounded bg-meem-100 hover:bg-meem-200 disabled:opacity-30 text-meem-800 flex items-center justify-center"
-                      >
-                        <ChevronUp className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={idx === filteredItems.length - 1}
-                        onClick={() => handleMoveItem(item.id, 1)}
-                        title={isAr ? 'تحريك للأسفل' : 'Move Down'}
-                        className="w-6 h-5 rounded bg-meem-100 hover:bg-meem-200 disabled:opacity-30 text-meem-800 flex items-center justify-center"
-                      >
-                        <ChevronDown className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
                     <button
                       type="button"
                       onClick={() =>
@@ -1323,79 +1220,18 @@ export default function AdminDashboard({
         {/* ================= PRINT MENU A4 TAB ================= */}
         {tab === 'print-menu' && (
           <div className="space-y-5">
-            <div className="bg-white rounded-2xl border border-meem-200 p-5 space-y-4 shadow-sm">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5">
-                  <Printer className="w-5 h-5 text-gold-600" />
-                  <div>
-                    <h2 className="font-black text-base text-meem-950">
-                      {isAr ? 'التحكم في المنيو الورقي (A4)' : 'Printable A4 Menu Control'}
-                    </h2>
-                    <p className="text-xs text-meem-500">
-                      {isAr
-                        ? 'أي تعديل في الأسعار أو ترتيب الأصناف ينعكس تلقائياً على نسخ الطباعة أدناه.'
-                        : 'Any price or order edits sync automatically to the printable A4 menus below.'}
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setTab('products')}
-                  className="px-3.5 py-2 rounded-xl bg-meem-100 hover:bg-meem-200 text-xs font-black text-meem-950"
-                >
-                  {isAr ? 'تعديل الأسعار وترتيب الأصناف' : 'Edit Prices & Item Order'}
-                </button>
-              </div>
-
-              <div className="p-3.5 rounded-xl bg-meem-50 border border-meem-200 flex flex-wrap items-center justify-between gap-3">
-                <div className="space-y-1">
-                  <div className="text-xs font-black text-meem-900">
-                    {isAr ? 'نظام ترتيب الأصناف في المنيو:' : 'Menu Item Sorting Mode:'}
-                  </div>
-                  <div className="text-[11px] text-meem-500 font-bold">
-                    {uiAppearance.menuSortMode !== 'custom'
-                      ? isAr
-                        ? 'مرتبة حالياً تصاعدياً من الأرخص إلى الأغلى داخل كل قسم.'
-                        : 'Currently sorted from cheapest to most expensive per category.'
-                      : isAr
-                      ? 'مرتبة حالياً حسب الترتيب اليدوي المخصص الذي اخترته في تبويب الأصناف.'
-                      : 'Currently using your custom manual order from the Products tab.'}
-                  </div>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onSaveAppearance?.({ ...uiAppearance, menuSortMode: 'price_asc' })
-                    }
-                    className={`px-3 py-2 rounded-xl text-xs font-black ${
-                      uiAppearance.menuSortMode !== 'custom'
-                        ? 'bg-meem-950 text-gold-400'
-                        : 'bg-white border border-meem-200 text-meem-700'
-                    }`}
-                  >
-                    {isAr ? 'الأرخص ← الأغلى' : 'Cheapest First'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onSaveAppearance?.({ ...uiAppearance, menuSortMode: 'custom' })
-                    }
-                    className={`px-3 py-2 rounded-xl text-xs font-black ${
-                      uiAppearance.menuSortMode === 'custom'
-                        ? 'bg-meem-950 text-gold-400'
-                        : 'bg-white border border-meem-200 text-meem-700'
-                    }`}
-                  >
-                    {isAr ? 'ترتيب خاص (يدوي)' : 'Custom Order'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleSortByPriceAsc}
-                    className="px-3 py-2 rounded-xl bg-gold-400 text-meem-950 text-xs font-black hover:brightness-95"
-                  >
-                    {isAr ? 'ترتيب الأصناف تصاعدياً الآن' : 'Sort Items Now'}
-                  </button>
+            <div className="bg-white rounded-2xl border border-meem-200 p-5 space-y-2 shadow-sm">
+              <div className="flex items-center gap-2.5">
+                <Printer className="w-5 h-5 text-gold-600" />
+                <div>
+                  <h2 className="font-black text-base text-meem-950">
+                    {isAr ? 'المنيو الورقي للطباعة (A4)' : 'Printable A4 Menu'}
+                  </h2>
+                  <p className="text-xs text-meem-500">
+                    {isAr
+                      ? 'افتح أي تصميم بالأسفل لتعديل الترتيب (رفع/تنزيل أو سحب) والأسعار مباشرة داخل ورقة المنيو نفسها مع حفظ تلقائي فوري، ثم اطبعه أو احفظه كـ PDF.'
+                      : 'Open either A4 layout below to reorder items and edit prices directly inside the menu with instant auto-save, then print or save as PDF.'}
+                  </p>
                 </div>
               </div>
             </div>
@@ -1406,14 +1242,14 @@ export default function AdminDashboard({
                   titleAr: 'الخيار الأول — التصميم الجانبي الفاخر',
                   titleEn: 'Option 1 — Asymmetric Dark Luxury',
                   descAr: 'ترويسة علوية يمين مع أطباق مفرغة في الزاوية وتوزيع عمودين في صفحة A4 واحدة.',
-                  htmlUrl: '/print-menu-a4-dark-1.html',
+                  htmlUrl: '/print-menu-a4-dark-1.html?edit=1',
                   pdfUrl: '/MEEM_Menu_A4_Dark_Option1.pdf',
                 },
                 {
                   titleAr: 'الخيار الثاني — التاج المتماثل',
                   titleEn: 'Option 2 — Centered Crown Dark Luxury',
                   descAr: 'عنوان مركزي متوازن في الأعلى تحيط به الأطباق المفرغة في صفحة A4 واحدة.',
-                  htmlUrl: '/print-menu-a4-dark-2.html',
+                  htmlUrl: '/print-menu-a4-dark-2.html?edit=1',
                   pdfUrl: '/MEEM_Menu_A4_Dark_Option2.pdf',
                 },
               ].map((opt) => (
@@ -1433,7 +1269,7 @@ export default function AdminDashboard({
                       className="flex-1 px-3.5 py-2.5 rounded-xl bg-gold-400 text-meem-950 font-black text-xs flex items-center justify-center gap-1.5 hover:brightness-95"
                     >
                       <Printer className="w-4 h-4" />
-                      <span>{isAr ? 'فتح وطباعة (محدّث تلقائياً)' : 'Open & Print Live'}</span>
+                      <span>{isAr ? 'فتح المنيو للترتيب والطباعة' : 'Open & Edit / Print'}</span>
                     </a>
                     <a
                       href={opt.pdfUrl}

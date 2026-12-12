@@ -22,182 +22,131 @@
   }
   .toolbar {
     position: sticky; top: 0; z-index: 60;
-    background: #09090B; color: #fff; padding: 10px 20px;
-    display: flex; align-items: center; justify-content: space-between;
+    background: #09090B; color: #fff; padding: 10px 18px;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
     border-bottom: 2px solid #FACC15;
   }
+  .toolbar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .toolbar button {
     background: #FACC15; color: #09090B; border: none;
-    padding: 8px 18px; border-radius: 999px; font-family: inherit;
-    font-weight: 900; font-size: 13px; cursor: pointer;
+    padding: 7px 15px; border-radius: 999px; font-family: inherit;
+    font-weight: 900; font-size: 12px; cursor: pointer;
   }
+  .toolbar button.sec {
+    background: rgba(255,255,255,0.12); color: #fff; border: 1px solid rgba(255,255,255,0.22);
+  }
+  .toolbar button.sec:hover { background: rgba(255,255,255,0.2); }
+
+  .edit-controls { display: none; align-items: center; gap: 2px; margin-left: 5px; flex-shrink: 0; }
+  body.edit-mode .edit-controls { display: inline-flex; }
+  body.edit-mode .d-row, body.edit-mode .d-mini-cell { cursor: grab; border-radius: 5px; transition: background 0.15s; }
+  body.edit-mode .d-row:hover, body.edit-mode .d-mini-cell:hover { background: rgba(250, 204, 21, 0.08); }
+  body.edit-mode .d-row.dragging, body.edit-mode .d-mini-cell.dragging { opacity: 0.4; }
+  body.edit-mode .d-row.drag-over, body.edit-mode .d-mini-cell.drag-over { outline: 1.5px dashed #FACC15; background: rgba(250, 204, 21, 0.14); }
+  body.edit-mode .d-price { cursor: pointer; border-bottom: 1px dashed rgba(250, 204, 21, 0.55); border-radius: 4px; }
+  body.edit-mode .d-price:hover { background: rgba(250, 204, 21, 0.2); }
+  .mv-btn {
+    width: 17px; height: 17px; border-radius: 4px;
+    border: 1px solid rgba(250, 204, 21, 0.45);
+    background: rgba(250, 204, 21, 0.15); color: #FACC15;
+    font-size: 10px; font-weight: 900; line-height: 1; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .mv-btn:hover { background: #FACC15; color: #09090B; }
+  .inline-price-input {
+    width: 44px; padding: 1px 3px; border-radius: 4px;
+    border: 1.5px solid #FACC15; background: #09090B; color: #FACC15;
+    font-family: inherit; font-size: 10pt; font-weight: 900; text-align: center;
+  }
+
   @media print {
     body { background: #111215; }
-    .toolbar { display: none !important; }
+    .toolbar, .edit-controls { display: none !important; }
+    body.edit-mode .d-price { border-bottom: none !important; }
     .a4-page { margin: 0 !important; box-shadow: none !important; }
   }
 
   .a4-page {
-    width: 210mm;
-    height: 297mm;
-    margin: 12px auto;
-    position: relative;
-    overflow: hidden;
-    padding: 5.5mm;
+    width: 210mm; height: 297mm; margin: 12px auto;
+    position: relative; overflow: hidden; padding: 5.5mm;
     background: radial-gradient(circle at 25% 20%, #1F2026 0%, #121317 55%, #0B0B0E 100%);
     box-shadow: 0 18px 40px rgba(0,0,0,0.45);
   }
   .a4-page::before {
-    content: "";
-    position: absolute; inset: 0;
+    content: ""; position: absolute; inset: 0;
     background-image: radial-gradient(rgba(255,255,255,0.045) 0.65px, transparent 0.65px);
-    background-size: 9px 9px;
-    pointer-events: none;
+    background-size: 9px 9px; pointer-events: none;
   }
-
   .inner-frame {
-    position: relative;
-    width: 100%;
-    height: 100%;
+    position: relative; width: 100%; height: 100%;
     border: 1.5px solid rgba(250, 204, 21, 0.45);
-    padding: 5.5mm 6.5mm;
-    display: flex;
-    flex-direction: column;
-    justify-content: flex-start;
-    overflow: hidden;
+    padding: 5.5mm 6.5mm; display: flex; flex-direction: column;
+    justify-content: flex-start; overflow: hidden;
   }
   .inner-frame::after {
-    content: "";
-    position: absolute;
-    inset: 1.8mm;
-    border: 0.6px solid rgba(255,255,255,0.14);
-    pointer-events: none;
+    content: ""; position: absolute; inset: 1.8mm;
+    border: 0.6px solid rgba(255,255,255,0.14); pointer-events: none;
   }
-
   .plate-cutout {
-    position: absolute;
-    pointer-events: none;
-    filter: drop-shadow(0 14px 20px rgba(0, 0, 0, 0.9));
-    z-index: 5;
+    position: absolute; pointer-events: none;
+    filter: drop-shadow(0 14px 20px rgba(0, 0, 0, 0.9)); z-index: 5;
   }
-
   .cols {
-    position: relative; z-index: 6;
-    flex: 1;
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 6.5mm;
-    align-items: stretch;
-    min-height: 0;
+    position: relative; z-index: 6; flex: 1;
+    display: grid; grid-template-columns: 1fr 1fr; gap: 6.5mm;
+    align-items: stretch; min-height: 0;
   }
-  .col-flex {
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    height: 100%;
-  }
+  .col-flex { display: flex; flex-direction: column; justify-content: space-between; height: 100%; }
 
   .d-cat { margin-bottom: 1.8mm; }
   .d-cat:last-child { margin-bottom: 0; }
   .d-cat-head {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
+    display: flex; align-items: baseline; justify-content: space-between;
     border-bottom: 1.6px solid rgba(250, 204, 21, 0.6);
-    padding-bottom: 1mm;
-    margin-bottom: 1.5mm;
+    padding-bottom: 1mm; margin-bottom: 1.5mm;
   }
-  .d-cat-title {
-    font-size: 13pt;
-    font-weight: 900;
-    color: #FACC15;
-  }
+  .d-cat-title { font-size: 13pt; font-weight: 900; color: #FACC15; }
   .d-col-labels {
-    display: grid;
-    grid-template-columns: 16.5mm 16.5mm;
-    gap: 1.8mm;
-    text-align: center;
-    font-size: 7.4pt;
-    font-weight: 800;
-    color: #E4E4E7;
-    white-space: nowrap;
+    display: grid; grid-template-columns: 16.5mm 16.5mm; gap: 1.8mm;
+    text-align: center; font-size: 7.4pt; font-weight: 800; color: #E4E4E7; white-space: nowrap;
   }
   .d-col-labels.single { grid-template-columns: 15mm; }
 
   .d-list { display: flex; flex-direction: column; gap: 0.95mm; }
   .d-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 2mm;
-    padding-bottom: 0.9mm;
-    border-bottom: 1px dotted rgba(255,255,255,0.14);
+    display: flex; align-items: center; justify-content: space-between; gap: 2mm;
+    padding-bottom: 0.9mm; border-bottom: 1px dotted rgba(255,255,255,0.14);
   }
   .d-row:last-child { border-bottom: none; padding-bottom: 0; }
-
+  .d-name-wrap { display: flex; align-items: center; min-width: 0; flex: 1; }
   .d-name {
-    font-size: 10pt;
-    font-weight: 800;
-    color: #FFFFFF;
-    line-height: 1.2;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    font-size: 10pt; font-weight: 800; color: #FFFFFF; line-height: 1.2;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
-
   .d-prices {
-    display: grid;
-    grid-template-columns: 16.5mm 16.5mm;
-    gap: 1.8mm;
-    flex-shrink: 0;
-    text-align: center;
+    display: grid; grid-template-columns: 16.5mm 16.5mm; gap: 1.8mm;
+    flex-shrink: 0; text-align: center;
   }
   .d-prices.single { grid-template-columns: 15mm; }
-  .d-price {
-    font-size: 10.6pt;
-    font-weight: 900;
-    color: #FFFFFF;
-    white-space: nowrap;
-  }
+  .d-price { font-size: 10.6pt; font-weight: 900; color: #FFFFFF; white-space: nowrap; }
   .d-price.gold { color: #FACC15; }
   .d-price small { font-size: 7.4pt; font-weight: 700; color: #A1A1AA; }
+  .d-note { margin-top: 1mm; font-size: 7.4pt; color: #FDE047; font-weight: 700; }
 
-  .d-note {
-    margin-top: 1mm;
-    font-size: 7.4pt;
-    color: #FDE047;
-    font-weight: 700;
-  }
-
-  .d-mini-grid {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 1.4mm 3.5mm;
-  }
+  .d-mini-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1.4mm 3.5mm; }
   .d-mini-cell {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 1.5mm;
-    padding-bottom: 1.1mm;
-    border-bottom: 1px dotted rgba(255,255,255,0.14);
+    display: flex; align-items: center; justify-content: space-between; gap: 1.5mm;
+    padding-bottom: 1.1mm; border-bottom: 1px dotted rgba(255,255,255,0.14);
   }
-  .d-mini-cell .d-name { font-size: 9.6pt; }
-  .d-mini-cell .d-price { font-size: 10.2pt; }
+  .d-mini-cell .d-name { font-size: 9.4pt; }
+  .d-mini-cell .d-price { font-size: 10pt; }
 
   .d-qr-strip {
-    display: flex;
-    align-items: center;
-    gap: 3mm;
-    background: rgba(255,255,255,0.05);
-    border: 1.4px solid rgba(250, 204, 21, 0.5);
-    border-radius: 10px;
-    padding: 2.6mm 3.2mm;
+    display: flex; align-items: center; gap: 3mm;
+    background: rgba(255,255,255,0.05); border: 1.4px solid rgba(250, 204, 21, 0.5);
+    border-radius: 10px; padding: 2.6mm 3.2mm;
   }
-  .d-qr-strip img {
-    width: 19mm; height: 19mm;
-    background: #fff; padding: 1.2mm; border-radius: 6px; flex-shrink: 0;
-  }
+  .d-qr-strip img { width: 19mm; height: 19mm; background: #fff; padding: 1.2mm; border-radius: 6px; flex-shrink: 0; }
   .d-qr-info { font-size: 8.1pt; line-height: 1.45; color: #E4E4E7; font-weight: 600; }
   .d-qr-info strong { color: #FACC15; font-size: 9.8pt; display: block; margin-bottom: 0.5mm; }
 
@@ -212,10 +161,19 @@
   </style>
 </head>
 <body>
+  
   <div class="toolbar">
-    <span><strong>الخيار الثاني — تاج متماثل (صفحة واحدة A4)</strong> <small id="sync-status" style="color:#FACC15;margin-right:8px;"></small></span>
-    <button onclick="window.print()">طباعة / حفظ كـ PDF (A4)</button>
+    <div>
+      <strong>الخيار الثاني — المنيو الورقي A4</strong>
+      <small id="sync-status" style="color:#FACC15;margin-right:8px;font-weight:700;"></small>
+    </div>
+    <div class="toolbar-actions">
+      <button type="button" id="btn-toggle-edit" class="sec">تعديل الترتيب والأسعار</button>
+      <button type="button" id="btn-sort-asc" class="sec">ترتيب الأرخص ← الأغلى</button>
+      <button type="button" onclick="window.print()">طباعة / حفظ كـ PDF (A4)</button>
+    </div>
   </div>
+
   <section class="a4-page">
     <div class="inner-frame">
       <img class="plate-cutout" src="/images/menu-cutouts/plate-pizza.png" style="width:34mm; top:-5mm; right:-4mm;" alt="" />
@@ -238,91 +196,157 @@
       </div>
       <div class="d-list" id="cat-pizza">
         
-    <div class="d-row">
-      <div class="d-name">بيتزا خضار</div>
+    <div class="d-row" data-id="pizza-veggie" data-cat="pizza">
+      <div class="d-name-wrap">
+        <span class="edit-controls">
+          <button type="button" class="mv-btn" data-dir="-1" title="رفع للأعلى">↑</button>
+          <button type="button" class="mv-btn" data-dir="1" title="تنزيل للأسفل">↓</button>
+        </span>
+        <span class="d-name">بيتزا خضار</span>
+      </div>
       <div class="d-prices ">
-        <span class="d-price">10<small> ﷼</small></span>
-        <span class="d-price gold">15<small> ﷼</small></span>
+        <span class="d-price" data-id="pizza-veggie" data-vidx="0">10<small> ﷼</small></span>
+        <span class="d-price gold" data-id="pizza-veggie" data-vidx="1">15<small> ﷼</small></span>
       </div>
     </div>
   
-    <div class="d-row">
-      <div class="d-name">بيتزا نقانق</div>
+    <div class="d-row" data-id="pizza-hotdog" data-cat="pizza">
+      <div class="d-name-wrap">
+        <span class="edit-controls">
+          <button type="button" class="mv-btn" data-dir="-1" title="رفع للأعلى">↑</button>
+          <button type="button" class="mv-btn" data-dir="1" title="تنزيل للأسفل">↓</button>
+        </span>
+        <span class="d-name">بيتزا نقانق</span>
+      </div>
       <div class="d-prices ">
-        <span class="d-price">10<small> ﷼</small></span>
-        <span class="d-price gold">15<small> ﷼</small></span>
+        <span class="d-price" data-id="pizza-hotdog" data-vidx="0">10<small> ﷼</small></span>
+        <span class="d-price gold" data-id="pizza-hotdog" data-vidx="1">15<small> ﷼</small></span>
       </div>
     </div>
   
-    <div class="d-row">
-      <div class="d-name">بيتزا برجر لحم</div>
+    <div class="d-row" data-id="pizza-beef-burger" data-cat="pizza">
+      <div class="d-name-wrap">
+        <span class="edit-controls">
+          <button type="button" class="mv-btn" data-dir="-1" title="رفع للأعلى">↑</button>
+          <button type="button" class="mv-btn" data-dir="1" title="تنزيل للأسفل">↓</button>
+        </span>
+        <span class="d-name">بيتزا برجر لحم</span>
+      </div>
       <div class="d-prices ">
-        <span class="d-price">10<small> ﷼</small></span>
-        <span class="d-price gold">15<small> ﷼</small></span>
+        <span class="d-price" data-id="pizza-beef-burger" data-vidx="0">10<small> ﷼</small></span>
+        <span class="d-price gold" data-id="pizza-beef-burger" data-vidx="1">15<small> ﷼</small></span>
       </div>
     </div>
   
-    <div class="d-row">
-      <div class="d-name">بيتزا برجر دجاج</div>
+    <div class="d-row" data-id="pizza-chicken-burger" data-cat="pizza">
+      <div class="d-name-wrap">
+        <span class="edit-controls">
+          <button type="button" class="mv-btn" data-dir="-1" title="رفع للأعلى">↑</button>
+          <button type="button" class="mv-btn" data-dir="1" title="تنزيل للأسفل">↓</button>
+        </span>
+        <span class="d-name">بيتزا برجر دجاج</span>
+      </div>
       <div class="d-prices ">
-        <span class="d-price">10<small> ﷼</small></span>
-        <span class="d-price gold">15<small> ﷼</small></span>
+        <span class="d-price" data-id="pizza-chicken-burger" data-vidx="0">10<small> ﷼</small></span>
+        <span class="d-price gold" data-id="pizza-chicken-burger" data-vidx="1">15<small> ﷼</small></span>
       </div>
     </div>
   
-    <div class="d-row">
-      <div class="d-name">بيتزا جبن سائل</div>
+    <div class="d-row" data-id="pizza-liquid-cheese" data-cat="pizza">
+      <div class="d-name-wrap">
+        <span class="edit-controls">
+          <button type="button" class="mv-btn" data-dir="-1" title="رفع للأعلى">↑</button>
+          <button type="button" class="mv-btn" data-dir="1" title="تنزيل للأسفل">↓</button>
+        </span>
+        <span class="d-name">بيتزا جبن سائل</span>
+      </div>
       <div class="d-prices ">
-        <span class="d-price">15<small> ﷼</small></span>
-        <span class="d-price gold">20<small> ﷼</small></span>
+        <span class="d-price" data-id="pizza-liquid-cheese" data-vidx="0">15<small> ﷼</small></span>
+        <span class="d-price gold" data-id="pizza-liquid-cheese" data-vidx="1">20<small> ﷼</small></span>
       </div>
     </div>
   
-    <div class="d-row">
-      <div class="d-name">بيتزا ببروني</div>
+    <div class="d-row" data-id="pizza-pepperoni" data-cat="pizza">
+      <div class="d-name-wrap">
+        <span class="edit-controls">
+          <button type="button" class="mv-btn" data-dir="-1" title="رفع للأعلى">↑</button>
+          <button type="button" class="mv-btn" data-dir="1" title="تنزيل للأسفل">↓</button>
+        </span>
+        <span class="d-name">بيتزا ببروني</span>
+      </div>
       <div class="d-prices ">
-        <span class="d-price">15<small> ﷼</small></span>
-        <span class="d-price gold">20<small> ﷼</small></span>
+        <span class="d-price" data-id="pizza-pepperoni" data-vidx="0">15<small> ﷼</small></span>
+        <span class="d-price gold" data-id="pizza-pepperoni" data-vidx="1">20<small> ﷼</small></span>
       </div>
     </div>
   
-    <div class="d-row">
-      <div class="d-name">بيتزا عش البلبل</div>
+    <div class="d-row" data-id="pizza-ash-albulbul" data-cat="pizza">
+      <div class="d-name-wrap">
+        <span class="edit-controls">
+          <button type="button" class="mv-btn" data-dir="-1" title="رفع للأعلى">↑</button>
+          <button type="button" class="mv-btn" data-dir="1" title="تنزيل للأسفل">↓</button>
+        </span>
+        <span class="d-name">بيتزا عش البلبل</span>
+      </div>
       <div class="d-prices ">
-        <span class="d-price">15<small> ﷼</small></span>
-        <span class="d-price gold">20<small> ﷼</small></span>
+        <span class="d-price" data-id="pizza-ash-albulbul" data-vidx="0">15<small> ﷼</small></span>
+        <span class="d-price gold" data-id="pizza-ash-albulbul" data-vidx="1">20<small> ﷼</small></span>
       </div>
     </div>
   
-    <div class="d-row">
-      <div class="d-name">بيتزا دجاج رانش</div>
+    <div class="d-row" data-id="pizza-chicken-ranch" data-cat="pizza">
+      <div class="d-name-wrap">
+        <span class="edit-controls">
+          <button type="button" class="mv-btn" data-dir="-1" title="رفع للأعلى">↑</button>
+          <button type="button" class="mv-btn" data-dir="1" title="تنزيل للأسفل">↓</button>
+        </span>
+        <span class="d-name">بيتزا دجاج رانش</span>
+      </div>
       <div class="d-prices ">
-        <span class="d-price">15<small> ﷼</small></span>
-        <span class="d-price gold">20<small> ﷼</small></span>
+        <span class="d-price" data-id="pizza-chicken-ranch" data-vidx="0">15<small> ﷼</small></span>
+        <span class="d-price gold" data-id="pizza-chicken-ranch" data-vidx="1">20<small> ﷼</small></span>
       </div>
     </div>
   
-    <div class="d-row">
-      <div class="d-name">بيتزا دجاج بربيكيو</div>
+    <div class="d-row" data-id="pizza-chicken-bbq" data-cat="pizza">
+      <div class="d-name-wrap">
+        <span class="edit-controls">
+          <button type="button" class="mv-btn" data-dir="-1" title="رفع للأعلى">↑</button>
+          <button type="button" class="mv-btn" data-dir="1" title="تنزيل للأسفل">↓</button>
+        </span>
+        <span class="d-name">بيتزا دجاج بربيكيو</span>
+      </div>
       <div class="d-prices ">
-        <span class="d-price">15<small> ﷼</small></span>
-        <span class="d-price gold">20<small> ﷼</small></span>
+        <span class="d-price" data-id="pizza-chicken-bbq" data-vidx="0">15<small> ﷼</small></span>
+        <span class="d-price gold" data-id="pizza-chicken-bbq" data-vidx="1">20<small> ﷼</small></span>
       </div>
     </div>
   
-    <div class="d-row">
-      <div class="d-name">بيتزا شاورما دجاج</div>
+    <div class="d-row" data-id="pizza-chicken-shawarma" data-cat="pizza">
+      <div class="d-name-wrap">
+        <span class="edit-controls">
+          <button type="button" class="mv-btn" data-dir="-1" title="رفع للأعلى">↑</button>
+          <button type="button" class="mv-btn" data-dir="1" title="تنزيل للأسفل">↓</button>
+        </span>
+        <span class="d-name">بيتزا شاورما دجاج</span>
+      </div>
       <div class="d-prices ">
-        <span class="d-price">15<small> ﷼</small></span>
-        <span class="d-price gold">20<small> ﷼</small></span>
+        <span class="d-price" data-id="pizza-chicken-shawarma" data-vidx="0">15<small> ﷼</small></span>
+        <span class="d-price gold" data-id="pizza-chicken-shawarma" data-vidx="1">20<small> ﷼</small></span>
       </div>
     </div>
   
-    <div class="d-row">
-      <div class="d-name">بيتزا قطع دجاج</div>
+    <div class="d-row" data-id="pizza-chicken-chunks" data-cat="pizza">
+      <div class="d-name-wrap">
+        <span class="edit-controls">
+          <button type="button" class="mv-btn" data-dir="-1" title="رفع للأعلى">↑</button>
+          <button type="button" class="mv-btn" data-dir="1" title="تنزيل للأسفل">↓</button>
+        </span>
+        <span class="d-name">بيتزا قطع دجاج</span>
+      </div>
       <div class="d-prices ">
-        <span class="d-price">15<small> ﷼</small></span>
-        <span class="d-price gold">20<small> ﷼</small></span>
+        <span class="d-price" data-id="pizza-chicken-chunks" data-vidx="0">15<small> ﷼</small></span>
+        <span class="d-price gold" data-id="pizza-chicken-chunks" data-vidx="1">20<small> ﷼</small></span>
       </div>
     </div>
   
@@ -341,27 +365,45 @@
       </div>
       <div class="d-list" id="cat-burgers">
         
-    <div class="d-row">
-      <div class="d-name">برجر دجاج</div>
+    <div class="d-row" data-id="burger-chicken" data-cat="burgers">
+      <div class="d-name-wrap">
+        <span class="edit-controls">
+          <button type="button" class="mv-btn" data-dir="-1" title="رفع للأعلى">↑</button>
+          <button type="button" class="mv-btn" data-dir="1" title="تنزيل للأسفل">↓</button>
+        </span>
+        <span class="d-name">برجر دجاج</span>
+      </div>
       <div class="d-prices ">
-        <span class="d-price">7<small> ﷼</small></span>
-        <span class="d-price gold">12<small> ﷼</small></span>
+        <span class="d-price" data-id="burger-chicken" data-vidx="0">7<small> ﷼</small></span>
+        <span class="d-price gold" data-id="burger-chicken" data-vidx="1">12<small> ﷼</small></span>
       </div>
     </div>
   
-    <div class="d-row">
-      <div class="d-name">برجر لحم</div>
+    <div class="d-row" data-id="burger-beef" data-cat="burgers">
+      <div class="d-name-wrap">
+        <span class="edit-controls">
+          <button type="button" class="mv-btn" data-dir="-1" title="رفع للأعلى">↑</button>
+          <button type="button" class="mv-btn" data-dir="1" title="تنزيل للأسفل">↓</button>
+        </span>
+        <span class="d-name">برجر لحم</span>
+      </div>
       <div class="d-prices ">
-        <span class="d-price">8<small> ﷼</small></span>
-        <span class="d-price gold">14<small> ﷼</small></span>
+        <span class="d-price" data-id="burger-beef" data-vidx="0">8<small> ﷼</small></span>
+        <span class="d-price gold" data-id="burger-beef" data-vidx="1">14<small> ﷼</small></span>
       </div>
     </div>
   
-    <div class="d-row">
-      <div class="d-name">برجر كرسبي</div>
+    <div class="d-row" data-id="burger-crispy" data-cat="burgers">
+      <div class="d-name-wrap">
+        <span class="edit-controls">
+          <button type="button" class="mv-btn" data-dir="-1" title="رفع للأعلى">↑</button>
+          <button type="button" class="mv-btn" data-dir="1" title="تنزيل للأسفل">↓</button>
+        </span>
+        <span class="d-name">برجر كرسبي</span>
+      </div>
       <div class="d-prices ">
-        <span class="d-price">9<small> ﷼</small></span>
-        <span class="d-price gold">15<small> ﷼</small></span>
+        <span class="d-price" data-id="burger-crispy" data-vidx="0">9<small> ﷼</small></span>
+        <span class="d-price gold" data-id="burger-crispy" data-vidx="1">15<small> ﷼</small></span>
       </div>
     </div>
   
@@ -380,43 +422,73 @@
       </div>
       <div class="d-list" id="cat-fatayer">
         
-    <div class="d-row">
-      <div class="d-name">فطيرة لبنة</div>
+    <div class="d-row" data-id="fatayer-labneh" data-cat="fatayer">
+      <div class="d-name-wrap">
+        <span class="edit-controls">
+          <button type="button" class="mv-btn" data-dir="-1" title="رفع للأعلى">↑</button>
+          <button type="button" class="mv-btn" data-dir="1" title="تنزيل للأسفل">↓</button>
+        </span>
+        <span class="d-name">فطيرة لبنة</span>
+      </div>
       <div class="d-prices ">
-        <span class="d-price">5<small> ﷼</small></span>
-        <span class="d-price gold">8<small> ﷼</small></span>
+        <span class="d-price" data-id="fatayer-labneh" data-vidx="0">5<small> ﷼</small></span>
+        <span class="d-price gold" data-id="fatayer-labneh" data-vidx="1">8<small> ﷼</small></span>
       </div>
     </div>
   
-    <div class="d-row">
-      <div class="d-name">فطيرة جبن</div>
+    <div class="d-row" data-id="fatayer-cheese" data-cat="fatayer">
+      <div class="d-name-wrap">
+        <span class="edit-controls">
+          <button type="button" class="mv-btn" data-dir="-1" title="رفع للأعلى">↑</button>
+          <button type="button" class="mv-btn" data-dir="1" title="تنزيل للأسفل">↓</button>
+        </span>
+        <span class="d-name">فطيرة جبن</span>
+      </div>
       <div class="d-prices ">
-        <span class="d-price">5<small> ﷼</small></span>
-        <span class="d-price gold">8<small> ﷼</small></span>
+        <span class="d-price" data-id="fatayer-cheese" data-vidx="0">5<small> ﷼</small></span>
+        <span class="d-price gold" data-id="fatayer-cheese" data-vidx="1">8<small> ﷼</small></span>
       </div>
     </div>
   
-    <div class="d-row">
-      <div class="d-name">فطيرة بيض</div>
+    <div class="d-row" data-id="fatayer-egg" data-cat="fatayer">
+      <div class="d-name-wrap">
+        <span class="edit-controls">
+          <button type="button" class="mv-btn" data-dir="-1" title="رفع للأعلى">↑</button>
+          <button type="button" class="mv-btn" data-dir="1" title="تنزيل للأسفل">↓</button>
+        </span>
+        <span class="d-name">فطيرة بيض</span>
+      </div>
       <div class="d-prices ">
-        <span class="d-price">5<small> ﷼</small></span>
-        <span class="d-price gold">8<small> ﷼</small></span>
+        <span class="d-price" data-id="fatayer-egg" data-vidx="0">5<small> ﷼</small></span>
+        <span class="d-price gold" data-id="fatayer-egg" data-vidx="1">8<small> ﷼</small></span>
       </div>
     </div>
   
-    <div class="d-row">
-      <div class="d-name">فطيرة دجاج</div>
+    <div class="d-row" data-id="fatayer-chicken" data-cat="fatayer">
+      <div class="d-name-wrap">
+        <span class="edit-controls">
+          <button type="button" class="mv-btn" data-dir="-1" title="رفع للأعلى">↑</button>
+          <button type="button" class="mv-btn" data-dir="1" title="تنزيل للأسفل">↓</button>
+        </span>
+        <span class="d-name">فطيرة دجاج</span>
+      </div>
       <div class="d-prices ">
-        <span class="d-price">6<small> ﷼</small></span>
-        <span class="d-price gold">10<small> ﷼</small></span>
+        <span class="d-price" data-id="fatayer-chicken" data-vidx="0">6<small> ﷼</small></span>
+        <span class="d-price gold" data-id="fatayer-chicken" data-vidx="1">10<small> ﷼</small></span>
       </div>
     </div>
   
-    <div class="d-row">
-      <div class="d-name">فطيرة فلافل</div>
+    <div class="d-row" data-id="fatayer-falafel" data-cat="fatayer">
+      <div class="d-name-wrap">
+        <span class="edit-controls">
+          <button type="button" class="mv-btn" data-dir="-1" title="رفع للأعلى">↑</button>
+          <button type="button" class="mv-btn" data-dir="1" title="تنزيل للأسفل">↓</button>
+        </span>
+        <span class="d-name">فطيرة فلافل</span>
+      </div>
       <div class="d-prices ">
-        <span class="d-price">6<small> ﷼</small></span>
-        <span class="d-price gold">10<small> ﷼</small></span>
+        <span class="d-price" data-id="fatayer-falafel" data-vidx="0">6<small> ﷼</small></span>
+        <span class="d-price gold" data-id="fatayer-falafel" data-vidx="1">10<small> ﷼</small></span>
       </div>
     </div>
   
@@ -440,27 +512,45 @@
       </div>
       <div class="d-list" id="cat-shawarma">
         
-    <div class="d-row">
-      <div class="d-name">شاورما عادي</div>
+    <div class="d-row" data-id="shawarma-regular" data-cat="shawarma">
+      <div class="d-name-wrap">
+        <span class="edit-controls">
+          <button type="button" class="mv-btn" data-dir="-1" title="رفع للأعلى">↑</button>
+          <button type="button" class="mv-btn" data-dir="1" title="تنزيل للأسفل">↓</button>
+        </span>
+        <span class="d-name">شاورما عادي</span>
+      </div>
       <div class="d-prices ">
-        <span class="d-price">6<small> ﷼</small></span>
-        <span class="d-price gold">7<small> ﷼</small></span>
+        <span class="d-price" data-id="shawarma-regular" data-vidx="0">6<small> ﷼</small></span>
+        <span class="d-price gold" data-id="shawarma-regular" data-vidx="1">7<small> ﷼</small></span>
       </div>
     </div>
   
-    <div class="d-row">
-      <div class="d-name">شاورما صاروخ</div>
+    <div class="d-row" data-id="shawarma-sarookh" data-cat="shawarma">
+      <div class="d-name-wrap">
+        <span class="edit-controls">
+          <button type="button" class="mv-btn" data-dir="-1" title="رفع للأعلى">↑</button>
+          <button type="button" class="mv-btn" data-dir="1" title="تنزيل للأسفل">↓</button>
+        </span>
+        <span class="d-name">شاورما صاروخ</span>
+      </div>
       <div class="d-prices ">
-        <span class="d-price">11<small> ﷼</small></span>
-        <span class="d-price gold">12<small> ﷼</small></span>
+        <span class="d-price" data-id="shawarma-sarookh" data-vidx="0">11<small> ﷼</small></span>
+        <span class="d-price gold" data-id="shawarma-sarookh" data-vidx="1">12<small> ﷼</small></span>
       </div>
     </div>
   
-    <div class="d-row">
-      <div class="d-name">شاورما عربي</div>
+    <div class="d-row" data-id="shawarma-arabi" data-cat="shawarma">
+      <div class="d-name-wrap">
+        <span class="edit-controls">
+          <button type="button" class="mv-btn" data-dir="-1" title="رفع للأعلى">↑</button>
+          <button type="button" class="mv-btn" data-dir="1" title="تنزيل للأسفل">↓</button>
+        </span>
+        <span class="d-name">شاورما عربي</span>
+      </div>
       <div class="d-prices ">
-        <span class="d-price">15<small> ﷼</small></span>
-        <span class="d-price gold">16<small> ﷼</small></span>
+        <span class="d-price" data-id="shawarma-arabi" data-vidx="0">15<small> ﷼</small></span>
+        <span class="d-price gold" data-id="shawarma-arabi" data-vidx="1">16<small> ﷼</small></span>
       </div>
     </div>
   
@@ -479,35 +569,59 @@
       </div>
       <div class="d-list" id="cat-kudu">
         
-    <div class="d-row">
-      <div class="d-name">كودو دجاج</div>
+    <div class="d-row" data-id="kudu-chicken" data-cat="kudu">
+      <div class="d-name-wrap">
+        <span class="edit-controls">
+          <button type="button" class="mv-btn" data-dir="-1" title="رفع للأعلى">↑</button>
+          <button type="button" class="mv-btn" data-dir="1" title="تنزيل للأسفل">↓</button>
+        </span>
+        <span class="d-name">كودو دجاج</span>
+      </div>
       <div class="d-prices ">
-        <span class="d-price">8<small> ﷼</small></span>
-        <span class="d-price gold">13<small> ﷼</small></span>
+        <span class="d-price" data-id="kudu-chicken" data-vidx="0">8<small> ﷼</small></span>
+        <span class="d-price gold" data-id="kudu-chicken" data-vidx="1">13<small> ﷼</small></span>
       </div>
     </div>
   
-    <div class="d-row">
-      <div class="d-name">كودو بطاطس</div>
+    <div class="d-row" data-id="kudu-fries" data-cat="kudu">
+      <div class="d-name-wrap">
+        <span class="edit-controls">
+          <button type="button" class="mv-btn" data-dir="-1" title="رفع للأعلى">↑</button>
+          <button type="button" class="mv-btn" data-dir="1" title="تنزيل للأسفل">↓</button>
+        </span>
+        <span class="d-name">كودو بطاطس</span>
+      </div>
       <div class="d-prices ">
-        <span class="d-price">10<small> ﷼</small></span>
-        <span class="d-price gold">15<small> ﷼</small></span>
+        <span class="d-price" data-id="kudu-fries" data-vidx="0">10<small> ﷼</small></span>
+        <span class="d-price gold" data-id="kudu-fries" data-vidx="1">15<small> ﷼</small></span>
       </div>
     </div>
   
-    <div class="d-row">
-      <div class="d-name">كودو كرسبي</div>
+    <div class="d-row" data-id="kudu-crispy" data-cat="kudu">
+      <div class="d-name-wrap">
+        <span class="edit-controls">
+          <button type="button" class="mv-btn" data-dir="-1" title="رفع للأعلى">↑</button>
+          <button type="button" class="mv-btn" data-dir="1" title="تنزيل للأسفل">↓</button>
+        </span>
+        <span class="d-name">كودو كرسبي</span>
+      </div>
       <div class="d-prices ">
-        <span class="d-price">11<small> ﷼</small></span>
-        <span class="d-price gold">16<small> ﷼</small></span>
+        <span class="d-price" data-id="kudu-crispy" data-vidx="0">11<small> ﷼</small></span>
+        <span class="d-price gold" data-id="kudu-crispy" data-vidx="1">16<small> ﷼</small></span>
       </div>
     </div>
   
-    <div class="d-row">
-      <div class="d-name">ساندوتش مسحب</div>
+    <div class="d-row" data-id="musahab-sandwich" data-cat="kudu">
+      <div class="d-name-wrap">
+        <span class="edit-controls">
+          <button type="button" class="mv-btn" data-dir="-1" title="رفع للأعلى">↑</button>
+          <button type="button" class="mv-btn" data-dir="1" title="تنزيل للأسفل">↓</button>
+        </span>
+        <span class="d-name">ساندوتش مسحب</span>
+      </div>
       <div class="d-prices ">
-        <span class="d-price">11<small> ﷼</small></span>
-        <span class="d-price gold">16<small> ﷼</small></span>
+        <span class="d-price" data-id="musahab-sandwich" data-vidx="0">11<small> ﷼</small></span>
+        <span class="d-price gold" data-id="musahab-sandwich" data-vidx="1">16<small> ﷼</small></span>
       </div>
     </div>
   
@@ -526,11 +640,17 @@
       </div>
       <div class="d-list" id="cat-broasted">
         
-    <div class="d-row">
-      <div class="d-name">بروستد ميم</div>
+    <div class="d-row" data-id="broasted-chicken" data-cat="broasted">
+      <div class="d-name-wrap">
+        <span class="edit-controls">
+          <button type="button" class="mv-btn" data-dir="-1" title="رفع للأعلى">↑</button>
+          <button type="button" class="mv-btn" data-dir="1" title="تنزيل للأسفل">↓</button>
+        </span>
+        <span class="d-name">بروستد ميم</span>
+      </div>
       <div class="d-prices ">
-        <span class="d-price">17<small> ﷼</small></span>
-        <span class="d-price gold">18<small> ﷼</small></span>
+        <span class="d-price" data-id="broasted-chicken" data-vidx="0">17<small> ﷼</small></span>
+        <span class="d-price gold" data-id="broasted-chicken" data-vidx="1">18<small> ﷼</small></span>
       </div>
     </div>
   
@@ -549,27 +669,45 @@
       </div>
       <div class="d-list" id="cat-fries">
         
-    <div class="d-row">
-      <div class="d-name">بطاطس عادي</div>
+    <div class="d-row" data-id="fries-classic" data-cat="fries">
+      <div class="d-name-wrap">
+        <span class="edit-controls">
+          <button type="button" class="mv-btn" data-dir="-1" title="رفع للأعلى">↑</button>
+          <button type="button" class="mv-btn" data-dir="1" title="تنزيل للأسفل">↓</button>
+        </span>
+        <span class="d-name">بطاطس عادي</span>
+      </div>
       <div class="d-prices ">
-        <span class="d-price">5<small> ﷼</small></span>
-        <span class="d-price gold">10<small> ﷼</small></span>
+        <span class="d-price" data-id="fries-classic" data-vidx="0">5<small> ﷼</small></span>
+        <span class="d-price gold" data-id="fries-classic" data-vidx="1">10<small> ﷼</small></span>
       </div>
     </div>
   
-    <div class="d-row">
-      <div class="d-name">بطاطس وجز بصوص شيدر</div>
+    <div class="d-row" data-id="fries-wedges-cheddar" data-cat="fries">
+      <div class="d-name-wrap">
+        <span class="edit-controls">
+          <button type="button" class="mv-btn" data-dir="-1" title="رفع للأعلى">↑</button>
+          <button type="button" class="mv-btn" data-dir="1" title="تنزيل للأسفل">↓</button>
+        </span>
+        <span class="d-name">بطاطس وجز بصوص شيدر</span>
+      </div>
       <div class="d-prices ">
-        <span class="d-price">7<small> ﷼</small></span>
-        <span class="d-price gold">12<small> ﷼</small></span>
+        <span class="d-price" data-id="fries-wedges-cheddar" data-vidx="0">7<small> ﷼</small></span>
+        <span class="d-price gold" data-id="fries-wedges-cheddar" data-vidx="1">12<small> ﷼</small></span>
       </div>
     </div>
   
-    <div class="d-row">
-      <div class="d-name">فرايز شيكن</div>
+    <div class="d-row" data-id="fries-chicken" data-cat="fries">
+      <div class="d-name-wrap">
+        <span class="edit-controls">
+          <button type="button" class="mv-btn" data-dir="-1" title="رفع للأعلى">↑</button>
+          <button type="button" class="mv-btn" data-dir="1" title="تنزيل للأسفل">↓</button>
+        </span>
+        <span class="d-name">فرايز شيكن</span>
+      </div>
       <div class="d-prices ">
-        <span class="d-price">11<small> ﷼</small></span>
-        <span class="d-price gold">17<small> ﷼</small></span>
+        <span class="d-price" data-id="fries-chicken" data-vidx="0">11<small> ﷼</small></span>
+        <span class="d-price gold" data-id="fries-chicken" data-vidx="1">17<small> ﷼</small></span>
       </div>
     </div>
   
@@ -585,24 +723,48 @@
       </div>
       <div class="d-mini-grid" id="cat-sauces">
         
-            <div class="d-mini-cell">
-              <span class="d-name">صوص رانش</span>
-              <span class="d-price gold">2<small> ﷼</small></span>
+            <div class="d-mini-cell" data-id="sauce-ranch" data-cat="sauces">
+              <div class="d-name-wrap">
+                <span class="edit-controls">
+                  <button type="button" class="mv-btn" data-dir="-1" title="رفع">↑</button>
+                  <button type="button" class="mv-btn" data-dir="1" title="تنزيل">↓</button>
+                </span>
+                <span class="d-name">صوص رانش</span>
+              </div>
+              <span class="d-price gold" data-id="sauce-ranch" data-vidx="0">2<small> ﷼</small></span>
             </div>
           
-            <div class="d-mini-cell">
-              <span class="d-name">صوص شيدر</span>
-              <span class="d-price gold">2<small> ﷼</small></span>
+            <div class="d-mini-cell" data-id="sauce-cheddar" data-cat="sauces">
+              <div class="d-name-wrap">
+                <span class="edit-controls">
+                  <button type="button" class="mv-btn" data-dir="-1" title="رفع">↑</button>
+                  <button type="button" class="mv-btn" data-dir="1" title="تنزيل">↓</button>
+                </span>
+                <span class="d-name">صوص شيدر</span>
+              </div>
+              <span class="d-price gold" data-id="sauce-cheddar" data-vidx="0">2<small> ﷼</small></span>
             </div>
           
-            <div class="d-mini-cell">
-              <span class="d-name">صوص ديناميت</span>
-              <span class="d-price gold">2<small> ﷼</small></span>
+            <div class="d-mini-cell" data-id="sauce-dynamite" data-cat="sauces">
+              <div class="d-name-wrap">
+                <span class="edit-controls">
+                  <button type="button" class="mv-btn" data-dir="-1" title="رفع">↑</button>
+                  <button type="button" class="mv-btn" data-dir="1" title="تنزيل">↓</button>
+                </span>
+                <span class="d-name">صوص ديناميت</span>
+              </div>
+              <span class="d-price gold" data-id="sauce-dynamite" data-vidx="0">2<small> ﷼</small></span>
             </div>
           
-            <div class="d-mini-cell">
-              <span class="d-name">صوص باربكيو</span>
-              <span class="d-price gold">2<small> ﷼</small></span>
+            <div class="d-mini-cell" data-id="sauce-bbq" data-cat="sauces">
+              <div class="d-name-wrap">
+                <span class="edit-controls">
+                  <button type="button" class="mv-btn" data-dir="-1" title="رفع">↑</button>
+                  <button type="button" class="mv-btn" data-dir="1" title="تنزيل">↓</button>
+                </span>
+                <span class="d-name">صوص باربكيو</span>
+              </div>
+              <span class="d-price gold" data-id="sauce-bbq" data-vidx="0">2<small> ﷼</small></span>
             </div>
           
       </div>
@@ -616,44 +778,92 @@
       </div>
       <div class="d-mini-grid" id="cat-drinks">
         
-            <div class="d-mini-cell">
-              <span class="d-name">مياه</span>
-              <span class="d-price gold">1<small> ﷼</small></span>
+            <div class="d-mini-cell" data-id="drink-water" data-cat="drinks">
+              <div class="d-name-wrap">
+                <span class="edit-controls">
+                  <button type="button" class="mv-btn" data-dir="-1" title="رفع">↑</button>
+                  <button type="button" class="mv-btn" data-dir="1" title="تنزيل">↓</button>
+                </span>
+                <span class="d-name">مياه</span>
+              </div>
+              <span class="d-price gold" data-id="drink-water" data-vidx="0">1<small> ﷼</small></span>
             </div>
           
-            <div class="d-mini-cell">
-              <span class="d-name">حمضيات صغير </span>
-              <span class="d-price gold">2<small> ﷼</small></span>
+            <div class="d-mini-cell" data-id="item-1796846169202" data-cat="drinks">
+              <div class="d-name-wrap">
+                <span class="edit-controls">
+                  <button type="button" class="mv-btn" data-dir="-1" title="رفع">↑</button>
+                  <button type="button" class="mv-btn" data-dir="1" title="تنزيل">↓</button>
+                </span>
+                <span class="d-name">حمضيات صغير </span>
+              </div>
+              <span class="d-price gold" data-id="item-1796846169202" data-vidx="0">2<small> ﷼</small></span>
             </div>
           
-            <div class="d-mini-cell">
-              <span class="d-name">ببسي صغير</span>
-              <span class="d-price gold">2<small> ﷼</small></span>
+            <div class="d-mini-cell" data-id="item-1796845965587" data-cat="drinks">
+              <div class="d-name-wrap">
+                <span class="edit-controls">
+                  <button type="button" class="mv-btn" data-dir="-1" title="رفع">↑</button>
+                  <button type="button" class="mv-btn" data-dir="1" title="تنزيل">↓</button>
+                </span>
+                <span class="d-name">ببسي صغير</span>
+              </div>
+              <span class="d-price gold" data-id="item-1796845965587" data-vidx="0">2<small> ﷼</small></span>
             </div>
           
-            <div class="d-mini-cell">
-              <span class="d-name">عصير ربيع</span>
-              <span class="d-price gold">2<small> ﷼</small></span>
+            <div class="d-mini-cell" data-id="drink-rabie" data-cat="drinks">
+              <div class="d-name-wrap">
+                <span class="edit-controls">
+                  <button type="button" class="mv-btn" data-dir="-1" title="رفع">↑</button>
+                  <button type="button" class="mv-btn" data-dir="1" title="تنزيل">↓</button>
+                </span>
+                <span class="d-name">عصير ربيع</span>
+              </div>
+              <span class="d-price gold" data-id="drink-rabie" data-vidx="0">2<small> ﷼</small></span>
             </div>
           
-            <div class="d-mini-cell">
-              <span class="d-name">بيبسي</span>
-              <span class="d-price gold">2.5<small> ﷼</small></span>
+            <div class="d-mini-cell" data-id="drink-pepsi" data-cat="drinks">
+              <div class="d-name-wrap">
+                <span class="edit-controls">
+                  <button type="button" class="mv-btn" data-dir="-1" title="رفع">↑</button>
+                  <button type="button" class="mv-btn" data-dir="1" title="تنزيل">↓</button>
+                </span>
+                <span class="d-name">بيبسي</span>
+              </div>
+              <span class="d-price gold" data-id="drink-pepsi" data-vidx="0">2.5<small> ﷼</small></span>
             </div>
           
-            <div class="d-mini-cell">
-              <span class="d-name">حمضيات</span>
-              <span class="d-price gold">2.5<small> ﷼</small></span>
+            <div class="d-mini-cell" data-id="drink-citrus" data-cat="drinks">
+              <div class="d-name-wrap">
+                <span class="edit-controls">
+                  <button type="button" class="mv-btn" data-dir="-1" title="رفع">↑</button>
+                  <button type="button" class="mv-btn" data-dir="1" title="تنزيل">↓</button>
+                </span>
+                <span class="d-name">حمضيات</span>
+              </div>
+              <span class="d-price gold" data-id="drink-citrus" data-vidx="0">2.5<small> ﷼</small></span>
             </div>
           
-            <div class="d-mini-cell">
-              <span class="d-name">حمضيات كبير 2 لتر </span>
-              <span class="d-price gold">10<small> ﷼</small></span>
+            <div class="d-mini-cell" data-id="item-1796846006627" data-cat="drinks">
+              <div class="d-name-wrap">
+                <span class="edit-controls">
+                  <button type="button" class="mv-btn" data-dir="-1" title="رفع">↑</button>
+                  <button type="button" class="mv-btn" data-dir="1" title="تنزيل">↓</button>
+                </span>
+                <span class="d-name">حمضيات كبير 2 لتر </span>
+              </div>
+              <span class="d-price gold" data-id="item-1796846006627" data-vidx="0">10<small> ﷼</small></span>
             </div>
           
-            <div class="d-mini-cell">
-              <span class="d-name">ببسي كبير 2 لتر</span>
-              <span class="d-price gold">10<small> ﷼</small></span>
+            <div class="d-mini-cell" data-id="item-1796845714457" data-cat="drinks">
+              <div class="d-name-wrap">
+                <span class="edit-controls">
+                  <button type="button" class="mv-btn" data-dir="-1" title="رفع">↑</button>
+                  <button type="button" class="mv-btn" data-dir="1" title="تنزيل">↓</button>
+                </span>
+                <span class="d-name">ببسي كبير 2 لتر</span>
+              </div>
+              <span class="d-price gold" data-id="item-1796845714457" data-vidx="0">10<small> ﷼</small></span>
             </div>
           
       </div>
@@ -674,86 +884,310 @@
   </section>
   
 <script>
-(async function syncLiveMenuForPrint() {
-  const DEFAULTS = [{"id":"item-1796846169202","category":"drinks","nameAr":"حمضيات صغير ","price":2,"available":true,"variants":[{"labelAr":"حجم قياسي","price":2}]},{"id":"item-1796846006627","category":"drinks","nameAr":"حمضيات كبير 2 لتر ","price":10,"available":true,"variants":[{"labelAr":"كبير","price":10}]},{"id":"item-1796845965587","category":"drinks","nameAr":"ببسي صغير","price":2,"available":true,"variants":[{"labelAr":"حجم قياسي","price":2}]},{"id":"item-1796845714457","category":"drinks","nameAr":"ببسي كبير 2 لتر","price":10,"available":true,"variants":[{"labelAr":"حجم قياسي","price":10}]},{"id":"pizza-veggie","category":"pizza","nameAr":"بيتزا خضار","price":10,"available":true,"variants":[{"labelAr":"صغير","price":10},{"labelAr":"كبير","price":15}]},{"id":"pizza-hotdog","category":"pizza","nameAr":"بيتزا نقانق","price":10,"available":true,"variants":[{"labelAr":"صغير","price":10},{"labelAr":"كبير","price":15}]},{"id":"pizza-beef-burger","category":"pizza","nameAr":"بيتزا برجر لحم","price":10,"available":true,"variants":[{"labelAr":"صغير","price":10},{"labelAr":"كبير","price":15}]},{"id":"pizza-liquid-cheese","category":"pizza","nameAr":"بيتزا جبن سائل","price":15,"available":true,"variants":[{"labelAr":"صغير","price":15},{"labelAr":"كبير","price":20}]},{"id":"pizza-pepperoni","category":"pizza","nameAr":"بيتزا ببروني","price":15,"available":true,"variants":[{"labelAr":"صغير","price":15},{"labelAr":"كبير","price":20}]},{"id":"pizza-ash-albulbul","category":"pizza","nameAr":"بيتزا عش البلبل","price":15,"available":true,"variants":[{"labelAr":"صغير","price":15},{"labelAr":"كبير","price":20}]},{"id":"pizza-chicken-ranch","category":"pizza","nameAr":"بيتزا دجاج رانش","price":15,"available":true,"variants":[{"labelAr":"صغير","price":15},{"labelAr":"كبير","price":20}]},{"id":"pizza-chicken-bbq","category":"pizza","nameAr":"بيتزا دجاج بربيكيو","price":15,"available":true,"variants":[{"labelAr":"صغير","price":15},{"labelAr":"كبير","price":20}]},{"id":"pizza-chicken-shawarma","category":"pizza","nameAr":"بيتزا شاورما دجاج","price":15,"available":true,"variants":[{"labelAr":"صغير","price":15},{"labelAr":"كبير","price":20}]},{"id":"pizza-chicken-chunks","category":"pizza","nameAr":"بيتزا قطع دجاج","price":15,"available":true,"variants":[{"labelAr":"صغير","price":15},{"labelAr":"كبير","price":20}]},{"id":"pizza-chicken-burger","category":"pizza","nameAr":"بيتزا برجر دجاج","price":10,"available":true,"variants":[{"labelAr":"صغير","price":10},{"labelAr":"كبير","price":15}]},{"id":"shawarma-regular","category":"shawarma","nameAr":"شاورما عادي","price":6,"available":true,"variants":[{"labelAr":"بدون جبن","price":6},{"labelAr":"مع إضافة جبن (+1 ﷼)","price":7}]},{"id":"shawarma-sarookh","category":"shawarma","nameAr":"شاورما صاروخ","price":11,"available":true,"variants":[{"labelAr":"بدون جبن","price":11},{"labelAr":"مع إضافة جبن (+1 ﷼)","price":12}]},{"id":"shawarma-arabi","category":"shawarma","nameAr":"شاورما عربي","price":15,"available":true,"variants":[{"labelAr":"بدون جبن","price":15},{"labelAr":"مع إضافة جبن (+1 ﷼)","price":16}]},{"id":"burger-chicken","category":"burgers","nameAr":"برجر دجاج","price":7,"available":true,"variants":[{"labelAr":"ساندوتش عادي","price":7},{"labelAr":"وجبة (مع بطاطس ومشروب)","price":12}]},{"id":"burger-beef","category":"burgers","nameAr":"برجر لحم","price":8,"available":true,"variants":[{"labelAr":"ساندوتش عادي","price":8},{"labelAr":"وجبة (مع بطاطس ومشروب)","price":14}]},{"id":"burger-crispy","category":"burgers","nameAr":"برجر كرسبي","price":9,"available":true,"variants":[{"labelAr":"ساندوتش عادي","price":9},{"labelAr":"وجبة (مع بطاطس ومشروب)","price":15}]},{"id":"kudu-chicken","category":"kudu","nameAr":"كودو دجاج","price":8,"available":true,"variants":[{"labelAr":"عادي (بدون وجبة)","price":8},{"labelAr":"وجبة (مع بطاطس ومشروب)","price":13}]},{"id":"kudu-fries","category":"kudu","nameAr":"كودو بطاطس","price":10,"available":true,"variants":[{"labelAr":"عادي (بدون وجبة)","price":10},{"labelAr":"وجبة (مع بطاطس ومشروب)","price":15}]},{"id":"kudu-crispy","category":"kudu","nameAr":"كودو كرسبي","price":11,"available":true,"variants":[{"labelAr":"عادي (بدون وجبة)","price":11},{"labelAr":"وجبة (مع بطاطس ومشروب)","price":16}]},{"id":"musahab-sandwich","category":"kudu","nameAr":"ساندوتش مسحب","price":11,"available":true,"variants":[{"labelAr":"عادي (بدون وجبة)","price":11},{"labelAr":"وجبة (مع بطاطس ومشروب)","price":16}]},{"id":"broasted-chicken","category":"broasted","nameAr":"بروستد ميم","price":17,"available":true,"variants":[{"labelAr":"عادي","price":17},{"labelAr":"حار","price":18}]},{"id":"fatayer-labneh","category":"fatayer","nameAr":"فطيرة لبنة","price":5,"available":true,"variants":[{"labelAr":"صغير (خبز مدور)","price":5},{"labelAr":"كبير (خبز كبير)","price":8}]},{"id":"fatayer-cheese","category":"fatayer","nameAr":"فطيرة جبن","price":5,"available":true,"variants":[{"labelAr":"صغير (خبز مدور)","price":5},{"labelAr":"كبير (خبز كبير)","price":8}]},{"id":"fatayer-chicken","category":"fatayer","nameAr":"فطيرة دجاج","price":6,"available":true,"variants":[{"labelAr":"صغير (خبز مدور)","price":6},{"labelAr":"كبير (خبز كبير)","price":10}]},{"id":"fatayer-falafel","category":"fatayer","nameAr":"فطيرة فلافل","price":6,"available":true,"variants":[{"labelAr":"صغير (خبز مدور)","price":6},{"labelAr":"كبير (خبز كبير)","price":10}]},{"id":"fatayer-egg","category":"fatayer","nameAr":"فطيرة بيض","price":5,"available":true,"variants":[{"labelAr":"صغير (خبز مدور)","price":5},{"labelAr":"كبير (خبز كبير)","price":8}]},{"id":"fries-chicken","category":"fries","nameAr":"فرايز شيكن","price":11,"available":true,"variants":[{"labelAr":"صغير","price":11},{"labelAr":"كبير","price":17}]},{"id":"fries-wedges-cheddar","category":"fries","nameAr":"بطاطس وجز بصوص شيدر","price":7,"available":true,"variants":[{"labelAr":"صغير","price":7},{"labelAr":"كبير","price":12}]},{"id":"fries-classic","category":"fries","nameAr":"بطاطس عادي","price":5,"available":true,"variants":[{"labelAr":"عادي","price":5},{"labelAr":"كبير","price":10}]},{"id":"sauce-ranch","category":"sauces","nameAr":"صوص رانش","price":2,"available":true,"variants":[{"labelAr":"علبة صوص","price":2}]},{"id":"sauce-cheddar","category":"sauces","nameAr":"صوص شيدر","price":2,"available":true,"variants":[{"labelAr":"علبة صوص","price":2}]},{"id":"sauce-dynamite","category":"sauces","nameAr":"صوص ديناميت","price":2,"available":true,"variants":[{"labelAr":"علبة صوص","price":2}]},{"id":"sauce-bbq","category":"sauces","nameAr":"صوص باربكيو","price":2,"available":true,"variants":[{"labelAr":"علبة صوص","price":2}]},{"id":"drink-pepsi","category":"drinks","nameAr":"بيبسي","price":2.5,"available":true,"variants":[{"labelAr":"علبة باردة","price":2.5}]},{"id":"drink-citrus","category":"drinks","nameAr":"حمضيات","price":2.5,"available":true,"variants":[{"labelAr":"علبة باردة","price":2.5}]},{"id":"drink-rabie","category":"drinks","nameAr":"عصير ربيع","price":2,"available":true,"variants":[{"labelAr":"عبوة باردة","price":2}]},{"id":"drink-water","category":"drinks","nameAr":"مياه","price":1,"available":true,"variants":[{"labelAr":"عبوة مياه","price":1}]}];
-  const escHtml = (s) => String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+(function initInMenuEditor() {
+  const DEFAULTS = [{"id":"item-1796846169202","category":"drinks","nameAr":"حمضيات صغير ","nameEn":"","descAr":"","descEn":"","image":"/images/products/pizza-pepperoni.jpg","price":2,"available":true,"variants":[{"labelAr":"حجم قياسي","labelEn":"Standard","price":2}]},{"id":"item-1796846006627","category":"drinks","nameAr":"حمضيات كبير 2 لتر ","nameEn":"","descAr":"","descEn":"","image":"/images/products/pizza-pepperoni.jpg","price":10,"available":true,"variants":[{"labelAr":"كبير","labelEn":"Large","price":10}]},{"id":"item-1796845965587","category":"drinks","nameAr":"ببسي صغير","nameEn":"","descAr":"","descEn":"","image":"/images/products/pizza-pepperoni.jpg","price":2,"available":true,"variants":[{"labelAr":"حجم قياسي","labelEn":"Standard","price":2}]},{"id":"item-1796845714457","category":"drinks","nameAr":"ببسي كبير 2 لتر","nameEn":"","descAr":"","descEn":"","image":"/images/products/pizza-pepperoni.jpg","price":10,"available":true,"variants":[{"labelAr":"حجم قياسي","labelEn":"Standard","price":10}]},{"id":"pizza-veggie","category":"pizza","nameAr":"بيتزا خضار","nameEn":"Vegetable Pizza","descAr":"عجينة طازجة مغطاة بصلصة البيتزا الغنية، فلفل رومي، زيتون أسود، ذرة، وجبن موزاريلا ذائب.","descEn":"Fresh dough topped with rich pizza sauce, bell peppers, black olives, sweet corn, and melted mozzarella.","image":"/images/products/pizza-veggie.jpg","price":10,"available":true,"variants":[{"labelAr":"صغير","labelEn":"Small","price":10},{"labelAr":"كبير","labelEn":"Large","price":15}]},{"id":"pizza-hotdog","category":"pizza","nameAr":"بيتزا نقانق","nameEn":"Hot Dog Pizza","descAr":"بيتزا شهية بشرائح النقانق المشوية مع الجبن الذائب وصلصة الطماطم الخاصة.","descEn":"Savory pizza topped with sliced grilled hot dogs, melted mozzarella, and signature tomato sauce.","image":"/images/products/pizza-hotdog.jpg","price":10,"available":true,"variants":[{"labelAr":"صغير","labelEn":"Small","price":10},{"labelAr":"كبير","labelEn":"Large","price":15}]},{"id":"pizza-beef-burger","category":"pizza","nameAr":"بيتزا برجر لحم","nameEn":"Beef Burger Pizza","descAr":"بيتزا بقطع لحم البرجر المتبلة مع جبن الموزاريلا والشيدر وصلصة ميم الخاصة.","descEn":"Seasoned beef burger chunks on crispy dough with mozzarella, cheddar, and MEEM sauce.","image":"/images/products/pizza-pepperoni.jpg","price":10,"available":true,"variants":[{"labelAr":"صغير","labelEn":"Small","price":10},{"labelAr":"كبير","labelEn":"Large","price":15}]},{"id":"pizza-liquid-cheese","category":"pizza","nameAr":"بيتزا جبن سائل","nameEn":"Creamy Cheese Pizza","descAr":"مزيج غني من الجبن السائل الكريمي وجبن الموزاريلا على عجينة ذهبية طرية.","descEn":"Rich blend of creamy liquid cheese and melted mozzarella on golden baked dough.","image":"/images/products/pizza-pepperoni.jpg","price":15,"available":true,"variants":[{"labelAr":"صغير","labelEn":"Small","price":15},{"labelAr":"كبير","labelEn":"Large","price":20}]},{"id":"pizza-pepperoni","category":"pizza","nameAr":"بيتزا ببروني","nameEn":"Pepperoni Pizza","descAr":"شرائح الببروني المقرمشة مع جبن الموزاريلا الذائب وصلصة الطماطم الإيطالية.","descEn":"Crispy pepperoni slices with bubbling mozzarella cheese and classic tomato sauce.","image":"/images/products/pizza-pepperoni.jpg","price":15,"available":true,"variants":[{"labelAr":"صغير","labelEn":"Small","price":15},{"labelAr":"كبير","labelEn":"Large","price":20}]},{"id":"pizza-ash-albulbul","category":"pizza","nameAr":"بيتزا عش البلبل","nameEn":"Ash Al-Bulbul Pizza","descAr":"عجينة مقرمشة بطبقة من اللبنة الطازجة وجبن الموزاريلا مع لمسة عسل طبيعي.","descEn":"Golden crust layered with fresh labneh, mozzarella cheese, and a drizzle of honey.","image":"/images/products/pizza-pepperoni.jpg","price":15,"available":true,"variants":[{"labelAr":"صغير","labelEn":"Small","price":15},{"labelAr":"كبير","labelEn":"Large","price":20}]},{"id":"pizza-chicken-ranch","category":"pizza","nameAr":"بيتزا دجاج رانش","nameEn":"Chicken Ranch Pizza","descAr":"قطع دجاج مشوية متبلة مع صوص الرانش الكريمي وجبن الموزاريلا.","descEn":"Grilled seasoned chicken topped with creamy ranch dressing and melted mozzarella.","image":"/images/products/pizza-chicken.jpg","price":15,"available":true,"variants":[{"labelAr":"صغير","labelEn":"Small","price":15},{"labelAr":"كبير","labelEn":"Large","price":20}]},{"id":"pizza-chicken-bbq","category":"pizza","nameAr":"بيتزا دجاج بربيكيو","nameEn":"BBQ Chicken Pizza","descAr":"قطع دجاج طرية مع صوص الباربكيو المدخن وجبن الموزاريلا الذائب.","descEn":"Tender chicken pieces with smoky BBQ sauce and melted mozzarella cheese.","image":"/images/products/pizza-pepperoni.jpg","price":15,"available":true,"variants":[{"labelAr":"صغير","labelEn":"Small","price":15},{"labelAr":"كبير","labelEn":"Large","price":20}]},{"id":"pizza-chicken-shawarma","category":"pizza","nameAr":"بيتزا شاورما دجاج","nameEn":"Chicken Shawarma Pizza","descAr":"شاورما دجاج متبلة على طريقة ميم فوق عجينة البيتزا مع الجبن والصوص الخاص.","descEn":"MEEM spiced chicken shawarma baked over mozzarella pizza with signature garlic sauce.","image":"/images/products/pizza-pepperoni.jpg","price":15,"available":true,"variants":[{"labelAr":"صغير","labelEn":"Small","price":15},{"labelAr":"كبير","labelEn":"Large","price":20}]},{"id":"pizza-chicken-chunks","category":"pizza","nameAr":"بيتزا قطع دجاج","nameEn":"Chicken Chunks Pizza","descAr":"قطع دجاج متبلة ومشوية بعناية مع الفلفل والزيتون وجبن الموزاريلا.","descEn":"Grilled chicken chunks with bell peppers, olives, and rich mozzarella cheese.","image":"/images/products/pizza-pepperoni.jpg","price":15,"available":true,"variants":[{"labelAr":"صغير","labelEn":"Small","price":15},{"labelAr":"كبير","labelEn":"Large","price":20}]},{"id":"pizza-chicken-burger","category":"pizza","nameAr":"بيتزا برجر دجاج","nameEn":"Chicken Burger Pizza","descAr":"بيتزا بقطع برجر الدجاج اللذيذة مع جبن الشيدر والموزاريلا.","descEn":"Pizza topped with tasty chicken burger bites, cheddar, and mozzarella.","image":"/images/products/pizza-pepperoni.jpg","price":10,"available":true,"variants":[{"labelAr":"صغير","labelEn":"Small","price":10},{"labelAr":"كبير","labelEn":"Large","price":15}]},{"id":"shawarma-regular","category":"shawarma","nameAr":"شاورما عادي","nameEn":"Classic Shawarma","descAr":"شاورما دجاج مشوية على السيخ مع صوص الثوم والمخلل والبطاطس في خبز طازج.","descEn":"Roasted chicken shawarma wrapped with garlic sauce, pickles, and fries.","image":"/images/products/shawarma-wrap.jpg","price":6,"available":true,"variants":[{"labelAr":"بدون جبن","labelEn":"Without Cheese","price":6},{"labelAr":"مع إضافة جبن (+1 ﷼)","labelEn":"With Cheese (+1 SAR)","price":7}]},{"id":"shawarma-sarookh","category":"shawarma","nameAr":"شاورما صاروخ","nameEn":"Sarookh Shawarma","descAr":"شاورما صاروخ بحجم مشبع في خبز الصاج المحمص مع الثومية والبطاطس والمخلل.","descEn":"Extra-long toasted saj bread shawarma packed with chicken, garlic sauce, fries, and pickles.","image":"/images/products/shawarma-wrap.jpg","price":11,"available":true,"variants":[{"labelAr":"بدون جبن","labelEn":"Without Cheese","price":11},{"labelAr":"مع إضافة جبن (+1 ﷼)","labelEn":"With Cheese (+1 SAR)","price":12}]},{"id":"shawarma-arabi","category":"shawarma","nameAr":"شاورما عربي","nameEn":"Arabic Shawarma Box","descAr":"وجبة شاورما عربي مقطعة مع البطاطس المقلية، صوص الثوم الكريمي، والمخلل.","descEn":"Sliced toasted saj shawarma platter served with crispy fries, garlic dip, and pickles.","image":"/images/products/shawarma-arabi.jpg","price":15,"available":true,"variants":[{"labelAr":"بدون جبن","labelEn":"Without Cheese","price":15},{"labelAr":"مع إضافة جبن (+1 ﷼)","labelEn":"With Cheese (+1 SAR)","price":16}]},{"id":"burger-chicken","category":"burgers","nameAr":"برجر دجاج","nameEn":"Chicken Burger","descAr":"شريحة دجاج مشوية طرية مع الخس والطماطم والصوص الخاص في خبز البريوش.","descEn":"Tender chicken patty with fresh lettuce, tomato, and signature sauce in a brioche bun.","image":"/images/products/burger-crispy.jpg","price":7,"available":true,"variants":[{"labelAr":"ساندوتش عادي","labelEn":"Single Sandwich","price":7},{"labelAr":"وجبة (مع بطاطس ومشروب)","labelEn":"Meal (Fries & Drink)","price":12}]},{"id":"burger-beef","category":"burgers","nameAr":"برجر لحم","nameEn":"Beef Burger","descAr":"قطعة لحم بقري مشوية مع جبن الشيدر الذائب والخس والصوص الخاص.","descEn":"Juicy grilled beef patty with melted cheddar cheese, crisp lettuce, and house sauce.","image":"/images/products/burger-beef.jpg","price":8,"available":true,"variants":[{"labelAr":"ساندوتش عادي","labelEn":"Single Sandwich","price":8},{"labelAr":"وجبة (مع بطاطس ومشروب)","labelEn":"Meal (Fries & Drink)","price":14}]},{"id":"burger-crispy","category":"burgers","nameAr":"برجر كرسبي","nameEn":"Crispy Chicken Burger","descAr":"فيليه دجاج كرسبي ذهبي مقرمش مع جبن الشيدر والصوص الذهبي في خبز طري.","descEn":"Golden crunchy fried chicken fillet with melted cheddar and signature sauce in a toasted bun.","image":"/images/products/burger-crispy.jpg","price":9,"available":true,"variants":[{"labelAr":"ساندوتش عادي","labelEn":"Single Sandwich","price":9},{"labelAr":"وجبة (مع بطاطس ومشروب)","labelEn":"Meal (Fries & Drink)","price":15}]},{"id":"kudu-chicken","category":"kudu","nameAr":"كودو دجاج","nameEn":"Chicken Kudu","descAr":"قطع دجاج مشوية على الصاج مع الفلفل الرومي والبصل والجبن الذائب في خبز صامولي محمص.","descEn":"Griddled spiced chicken strips with bell peppers, onions, and melted cheese in a toasted sub.","image":"/images/products/kudu-chicken.jpg","price":8,"available":true,"variants":[{"labelAr":"عادي (بدون وجبة)","labelEn":"Sandwich Only","price":8},{"labelAr":"وجبة (مع بطاطس ومشروب)","labelEn":"Meal (Fries & Drink)","price":13}]},{"id":"kudu-fries","category":"kudu","nameAr":"كودو بطاطس","nameEn":"Fries Kudu Sandwich","descAr":"ساندوتش كودو بالبطاطس المقرمشة والجبن الذائب والصوصات الشهية.","descEn":"Toasted kudu sub loaded with crispy fries, melted cheese, and special sauces.","image":"/images/products/kudu-chicken.jpg","price":10,"available":true,"variants":[{"labelAr":"عادي (بدون وجبة)","labelEn":"Sandwich Only","price":10},{"labelAr":"وجبة (مع بطاطس ومشروب)","labelEn":"Meal (Fries & Drink)","price":15}]},{"id":"kudu-crispy","category":"kudu","nameAr":"كودو كرسبي","nameEn":"Crispy Kudu","descAr":"ساندوتش كودو بقطع الدجاج الكرسبي المقرمشة والجبن والخس والصوص الخاص.","descEn":"Crunchy crispy chicken strips in a toasted sub with cheese, lettuce, and house sauce.","image":"/images/products/kudu-chicken.jpg","price":11,"available":true,"variants":[{"labelAr":"عادي (بدون وجبة)","labelEn":"Sandwich Only","price":11},{"labelAr":"وجبة (مع بطاطس ومشروب)","labelEn":"Meal (Fries & Drink)","price":16}]},{"id":"musahab-sandwich","category":"kudu","nameAr":"ساندوتش مسحب","nameEn":"Musahab Sandwich","descAr":"ساندوتش دجاج مسحب مقرمش ومشبع مع الصوص الذهبي والخس الطازج.","descEn":"Crispy boneless chicken musahab sandwich with signature golden sauce and fresh lettuce.","image":"/images/products/burger-crispy.jpg","price":11,"available":true,"variants":[{"labelAr":"عادي (بدون وجبة)","labelEn":"Sandwich Only","price":11},{"labelAr":"وجبة (مع بطاطس ومشروب)","labelEn":"Meal (Fries & Drink)","price":16}]},{"id":"broasted-chicken","category":"broasted","nameAr":"بروستد ميم","nameEn":"MEEM Broasted Chicken","descAr":"قطع دجاج بروستد مقرمشة من الخارج وطرية من الداخل تقدم مع البطاطس والثومية والخبز.","descEn":"Golden crispy broasted chicken served with french fries, garlic sauce, and bread.","image":"/images/products/broasted-chicken.jpg","price":17,"available":true,"variants":[{"labelAr":"عادي","labelEn":"Regular","price":17},{"labelAr":"حار","labelEn":"Spicy","price":18}]},{"id":"fatayer-labneh","category":"fatayer","nameAr":"فطيرة لبنة","nameEn":"Labneh Fatayer","descAr":"فطيرة طازجة محشوة باللبنة الكريمية، متوفرة بخبز مدور صغير أو خبز كبير.","descEn":"Freshly baked pie filled with creamy labneh, available in small round or large bread.","image":"/images/products/pizza-pepperoni.jpg","price":5,"available":true,"variants":[{"labelAr":"صغير (خبز مدور)","labelEn":"Small (Round Bread)","price":5},{"labelAr":"كبير (خبز كبير)","labelEn":"Large (Large Bread)","price":8}]},{"id":"fatayer-cheese","category":"fatayer","nameAr":"فطيرة جبن","nameEn":"Cheese Fatayer","descAr":"فطيرة ساخنة محشوة بالجبن الذائب اللذيذ، بخبز مدور صغير أو خبز كبير.","descEn":"Warm pie stuffed with melted cheese, available in small round or large bread.","image":"/images/products/pizza-pepperoni.jpg","price":5,"available":true,"variants":[{"labelAr":"صغير (خبز مدور)","labelEn":"Small (Round Bread)","price":5},{"labelAr":"كبير (خبز كبير)","labelEn":"Large (Large Bread)","price":8}]},{"id":"fatayer-chicken","category":"fatayer","nameAr":"فطيرة دجاج","nameEn":"Chicken Fatayer","descAr":"فطيرة محشوة بخلطة الدجاج المتبلة والجبن، متوفرة بخبز مدور صغير أو خبز كبير.","descEn":"Savory pie filled with seasoned chicken and cheese in small round or large bread.","image":"/images/products/pizza-pepperoni.jpg","price":6,"available":true,"variants":[{"labelAr":"صغير (خبز مدور)","labelEn":"Small (Round Bread)","price":6},{"labelAr":"كبير (خبز كبير)","labelEn":"Large (Large Bread)","price":10}]},{"id":"fatayer-falafel","category":"fatayer","nameAr":"فطيرة فلافل","nameEn":"Falafel Fatayer","descAr":"فطيرة فلافل طازجة مع الطحينة والسلطة، بخبز مدور صغير أو خبز كبير.","descEn":"Fresh falafel pie with tahini and veggies, available in small round or large bread.","image":"/images/products/pizza-pepperoni.jpg","price":6,"available":true,"variants":[{"labelAr":"صغير (خبز مدور)","labelEn":"Small (Round Bread)","price":6},{"labelAr":"كبير (خبز كبير)","labelEn":"Large (Large Bread)","price":10}]},{"id":"fatayer-egg","category":"fatayer","nameAr":"فطيرة بيض","nameEn":"Egg Fatayer","descAr":"فطيرة بيض طازجة محضرة على الصاج، بخبز مدور صغير أو خبز كبير.","descEn":"Freshly baked egg pie, available in small round or large bread.","image":"/images/products/pizza-pepperoni.jpg","price":5,"available":true,"variants":[{"labelAr":"صغير (خبز مدور)","labelEn":"Small (Round Bread)","price":5},{"labelAr":"كبير (خبز كبير)","labelEn":"Large (Large Bread)","price":8}]},{"id":"fries-chicken","category":"fries","nameAr":"فرايز شيكن","nameEn":"Loaded Chicken Fries","descAr":"بطاطس مقرمشة مغطاة بقطع الدجاج والجبن الذائب وصوص ميم الخاص.","descEn":"Crispy fries loaded with tender chicken bites, melted cheddar, and MEEM sauce.","image":"/images/products/fries-chicken.jpg","price":11,"available":true,"variants":[{"labelAr":"صغير","labelEn":"Small","price":11},{"labelAr":"كبير","labelEn":"Large","price":17}]},{"id":"fries-wedges-cheddar","category":"fries","nameAr":"بطاطس وجز بصوص شيدر","nameEn":"Potato Wedges with Cheddar","descAr":"شرائح بطاطس وجز متبلة ومقرمشة تقدم مع صوص جبن الشيدر الدافئ.","descEn":"Seasoned crispy potato wedges served with warm melted cheddar dip.","image":"/images/products/pizza-pepperoni.jpg","price":7,"available":true,"variants":[{"labelAr":"صغير","labelEn":"Small","price":7},{"labelAr":"كبير","labelEn":"Large","price":12}]},{"id":"fries-classic","category":"fries","nameAr":"بطاطس عادي","nameEn":"Classic French Fries","descAr":"بطاطس مقلية ذهبية مقرمشة ومملحة تقدم ساخنة.","descEn":"Golden crispy salted french fries served hot.","image":"/images/products/fries-classic.jpg","price":5,"available":true,"variants":[{"labelAr":"عادي","labelEn":"Regular","price":5},{"labelAr":"كبير","labelEn":"Large","price":10}]},{"id":"sauce-ranch","category":"sauces","nameAr":"صوص رانش","nameEn":"Ranch Sauce","descAr":"صوص رانش كريمي بالأعشاب.","descEn":"Creamy herb ranch dipping sauce.","image":"/images/products/pizza-pepperoni.jpg","price":2,"available":true,"variants":[{"labelAr":"علبة صوص","labelEn":"Dip Cup","price":2}]},{"id":"sauce-cheddar","category":"sauces","nameAr":"صوص شيدر","nameEn":"Cheddar Sauce","descAr":"صوص جبن شيدر غني ودافئ.","descEn":"Rich melted cheddar cheese dip.","image":"/images/products/sauce-cheddar.jpg","price":2,"available":true,"variants":[{"labelAr":"علبة صوص","labelEn":"Dip Cup","price":2}]},{"id":"sauce-dynamite","category":"sauces","nameAr":"صوص ديناميت","nameEn":"Dynamite Sauce","descAr":"صوص ديناميت سبايسي بنكهة مميزة.","descEn":"Spicy creamy dynamite dipping sauce.","image":"/images/products/pizza-pepperoni.jpg","price":2,"available":true,"variants":[{"labelAr":"علبة صوص","labelEn":"Dip Cup","price":2}]},{"id":"sauce-bbq","category":"sauces","nameAr":"صوص باربكيو","nameEn":"BBQ Sauce","descAr":"صوص باربكيو مدخن وحلو.","descEn":"Smoky sweet barbecue dipping sauce.","image":"/images/products/pizza-pepperoni.jpg","price":2,"available":true,"variants":[{"labelAr":"علبة صوص","labelEn":"Dip Cup","price":2}]},{"id":"drink-pepsi","category":"drinks","nameAr":"بيبسي","nameEn":"Pepsi","descAr":"مشروب غازي بارد ومنعش.","descEn":"Chilled Pepsi soft drink can.","image":"/images/products/pizza-pepperoni.jpg","price":2.5,"available":true,"variants":[{"labelAr":"علبة باردة","labelEn":"Chilled Can","price":2.5}]},{"id":"drink-citrus","category":"drinks","nameAr":"حمضيات","nameEn":"Mirinda Citrus","descAr":"مشروب غازي بنكهة الحمضيات المنعشة.","descEn":"Chilled citrus soft drink can.","image":"/images/products/drink-citrus.jpg","price":2.5,"available":true,"variants":[{"labelAr":"علبة باردة","labelEn":"Chilled Can","price":2.5}]},{"id":"drink-rabie","category":"drinks","nameAr":"عصير ربيع","nameEn":"Al-Rabie Juice","descAr":"عصير ربيع بارد ومنعش.","descEn":"Chilled Al-Rabie fruit juice.","image":"/images/products/drink-juice.jpg","price":2,"available":true,"variants":[{"labelAr":"عبوة باردة","labelEn":"Chilled Pack","price":2}]},{"id":"drink-water","category":"drinks","nameAr":"مياه","nameEn":"Mineral Water","descAr":"مياه شرب نقية وباردة.","descEn":"Chilled bottled drinking water.","image":"/images/products/drink-water.jpg","price":1,"available":true,"variants":[{"labelAr":"عبوة مياه","labelEn":"Bottle","price":1}]}];
+  const CATS = ['pizza','shawarma','burgers','kudu','broasted','fries','fatayer','sauces','drinks'];
+  let allItems = DEFAULTS.map(x => ({ ...x, variants: (x.variants || []).map(v => ({ ...v })) }));
+  let settingsRecord = null;
+  let settingsRecordId = null;
+  const itemRecordIds = new Map();
+  let printSortMode = 'price_asc';
+  let editMode = new URLSearchParams(location.search).get('edit') === '1';
+
+  const escH = (s) => String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
   const getMin = (it) => (Array.isArray(it.variants) && it.variants.length) ? Math.min(...it.variants.map(v => Number(v.price) || 0)) : (Number(it.price) || 0);
-  const renderRowHtml = (item) => {
+
+  function setStatus(txt) {
+    const el = document.getElementById('sync-status');
+    if (el) el.textContent = txt;
+  }
+
+  function applyEditBodyClass() {
+    document.body.classList.toggle('edit-mode', editMode);
+    const btn = document.getElementById('btn-toggle-edit');
+    if (btn) btn.textContent = editMode ? 'إخفاء أزرار التعديل (معاينة)' : 'تعديل الترتيب والأسعار';
+  }
+
+  function buildRowHtml(item) {
     const vars = Array.isArray(item.variants) ? item.variants : [];
     const p1 = vars[0] ? Number(vars[0].price) : Number(item.price);
     const p2 = vars[1] ? Number(vars[1].price) : null;
-    return '<div class="d-row"><div class="d-name">' + escHtml(item.nameAr) + '</div><div class="d-prices ' + (p2 === null ? 'single' : '') + '"><span class="d-price">' + p1 + '<small> ﷼</small></span>' + (p2 !== null ? '<span class="d-price gold">' + p2 + '<small> ﷼</small></span>' : '') + '</div></div>';
-  };
-  const renderMiniHtml = (item) => {
+    return '<div class="d-row" draggable="' + editMode + '" data-id="' + escH(item.id) + '" data-cat="' + escH(item.category) + '">'
+      + '<div class="d-name-wrap">'
+      + '<span class="edit-controls"><button type="button" class="mv-btn" data-dir="-1" title="رفع للأعلى">↑</button><button type="button" class="mv-btn" data-dir="1" title="تنزيل للأسفل">↓</button></span>'
+      + '<span class="d-name">' + escH(item.nameAr) + '</span>'
+      + '</div>'
+      + '<div class="d-prices ' + (p2 === null ? 'single' : '') + '">'
+      + '<span class="d-price" data-id="' + escH(item.id) + '" data-vidx="0">' + p1 + '<small> ﷼</small></span>'
+      + (p2 !== null ? '<span class="d-price gold" data-id="' + escH(item.id) + '" data-vidx="1">' + p2 + '<small> ﷼</small></span>' : '')
+      + '</div></div>';
+  }
+
+  function buildMiniHtml(item) {
     const vars = Array.isArray(item.variants) ? item.variants : [];
     const p = vars[0] ? Number(vars[0].price) : Number(item.price);
-    return '<div class="d-mini-cell"><span class="d-name">' + escHtml(item.nameAr) + '</span><span class="d-price gold">' + p + '<small> ﷼</small></span></div>';
-  };
+    return '<div class="d-mini-cell" draggable="' + editMode + '" data-id="' + escH(item.id) + '" data-cat="' + escH(item.category) + '">'
+      + '<div class="d-name-wrap">'
+      + '<span class="edit-controls"><button type="button" class="mv-btn" data-dir="-1" title="رفع">↑</button><button type="button" class="mv-btn" data-dir="1" title="تنزيل">↓</button></span>'
+      + '<span class="d-name">' + escH(item.nameAr) + '</span>'
+      + '</div>'
+      + '<span class="d-price gold" data-id="' + escH(item.id) + '" data-vidx="0">' + p + '<small> ﷼</small></span>'
+      + '</div>';
+  }
 
-  try {
-    let sortMode = 'price_asc';
-    let mergedItems = null;
+  function renderAllCategories() {
+    const avail = allItems.filter(i => i.available !== false);
+    for (const catId of CATS) {
+      const el = document.getElementById('cat-' + catId);
+      if (!el) continue;
+      let list = avail.filter(i => i.category === catId);
+      if (printSortMode !== 'custom') {
+        list = [...list].sort((a, b) => getMin(a) - getMin(b));
+      }
+      const isMini = el.classList.contains('d-mini-grid');
+      el.innerHTML = list.map(isMini ? buildMiniHtml : buildRowHtml).join('');
+    }
+    bindRowInteractions();
+  }
 
-    const [setRes, itemRes] = await Promise.all([
-      fetch('/.herenow/data/store_settings?limit=10', { cache: 'no-store' }),
-      fetch('/.herenow/data/menu_items?limit=100', { cache: 'no-store' })
-    ]);
+  async function savePrintOrderToServer() {
+    setStatus('جاري الحفظ...');
+    try {
+      const nextApp = {
+        ...(settingsRecord?.appearance || {}),
+        printSortMode,
+        printItemOrder: allItems.map(i => i.id),
+      };
+      if (settingsRecord) settingsRecord.appearance = nextApp;
 
-    if (setRes.ok && itemRes.ok) {
+      const body = {
+        setting_key: 'main',
+        ...(settingsRecord || {}),
+        appearance: nextApp,
+        updated_ms: Date.now(),
+      };
+      if (settingsRecordId) {
+        await fetch('/.herenow/data/store_settings/' + encodeURIComponent(settingsRecordId), {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+      }
+      setStatus(printSortMode === 'custom' ? '✓ محفوظ (ترتيب خاص)' : '✓ محفوظ (الأرخص ← الأغلى)');
+    } catch {
+      setStatus('تم التحديث محلياً');
+    }
+  }
+
+  async function saveItemPriceToServer(item) {
+    setStatus('جاري حفظ السعر...');
+    try {
+      const existingId = itemRecordIds.get(item.id);
+      const body = { item_key: item.id, payload: item, updated_ms: Date.now() };
+      if (existingId) {
+        await fetch('/.herenow/data/menu_items/' + encodeURIComponent(existingId), {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+      } else {
+        const res = await fetch('/.herenow/data/menu_items', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'pm-' + item.id + '-' + Date.now() },
+          body: JSON.stringify(body),
+        });
+        if (res.ok) {
+          const j = await res.json();
+          if (j?.record?.id) itemRecordIds.set(item.id, j.record.id);
+        }
+      }
+      setStatus('✓ تم حفظ السعر');
+    } catch {
+      setStatus('تم التعديل محلياً');
+    }
+  }
+
+  function ensureCustomOrderMaterialized() {
+    if (printSortMode === 'custom') return;
+    const next = [];
+    for (const catId of CATS) {
+      const catList = allItems.filter(i => i.category === catId).sort((a, b) => getMin(a) - getMin(b));
+      next.push(...catList);
+    }
+    const rest = allItems.filter(i => !CATS.includes(i.category));
+    allItems = [...next, ...rest];
+    printSortMode = 'custom';
+  }
+
+  function moveItemWithinCategory(id, cat, dir) {
+    ensureCustomOrderMaterialized();
+    const catList = allItems.filter(i => i.category === cat && i.available !== false);
+    const idx = catList.findIndex(i => i.id === id);
+    const targetIdx = idx + dir;
+    if (idx === -1 || targetIdx < 0 || targetIdx >= catList.length) return;
+
+    const targetId = catList[targetIdx].id;
+    const posA = allItems.findIndex(i => i.id === id);
+    const posB = allItems.findIndex(i => i.id === targetId);
+    if (posA === -1 || posB === -1) return;
+
+    [allItems[posA], allItems[posB]] = [allItems[posB], allItems[posA]];
+    renderAllCategories();
+    savePrintOrderToServer();
+  }
+
+  function reorderByDrop(dragId, targetId, cat) {
+    if (!dragId || !targetId || dragId === targetId) return;
+    ensureCustomOrderMaterialized();
+    const posA = allItems.findIndex(i => i.id === dragId && i.category === cat);
+    const posB = allItems.findIndex(i => i.id === targetId && i.category === cat);
+    if (posA === -1 || posB === -1) return;
+    const [moved] = allItems.splice(posA, 1);
+    const insertAt = allItems.findIndex(i => i.id === targetId && i.category === cat);
+    allItems.splice(posA < posB ? insertAt + 1 : insertAt, 0, moved);
+    renderAllCategories();
+    savePrintOrderToServer();
+  }
+
+  let dragSrc = null;
+  function bindRowInteractions() {
+    document.querySelectorAll('.mv-btn').forEach(btn => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        const row = btn.closest('[data-id]');
+        if (!row) return;
+        moveItemWithinCategory(row.dataset.id, row.dataset.cat, Number(btn.dataset.dir));
+      };
+    });
+
+    document.querySelectorAll('.d-row[data-id], .d-mini-cell[data-id]').forEach(row => {
+      row.ondragstart = (e) => {
+        if (!editMode) { e.preventDefault(); return; }
+        dragSrc = { id: row.dataset.id, cat: row.dataset.cat };
+        row.classList.add('dragging');
+      };
+      row.ondragend = () => {
+        row.classList.remove('dragging');
+        document.querySelectorAll('.drag-over').forEach(el => el.classList.remove('drag-over'));
+        dragSrc = null;
+      };
+      row.ondragover = (e) => {
+        if (!editMode || !dragSrc || dragSrc.cat !== row.dataset.cat) return;
+        e.preventDefault();
+        row.classList.add('drag-over');
+      };
+      row.ondragleave = () => row.classList.remove('drag-over');
+      row.ondrop = (e) => {
+        if (!editMode || !dragSrc || dragSrc.cat !== row.dataset.cat) return;
+        e.preventDefault();
+        row.classList.remove('drag-over');
+        reorderByDrop(dragSrc.id, row.dataset.id, row.dataset.cat);
+      };
+    });
+
+    document.querySelectorAll('.d-price[data-id]').forEach(priceEl => {
+      priceEl.onclick = (e) => {
+        if (!editMode) return;
+        e.stopPropagation();
+        if (priceEl.querySelector('input')) return;
+        const id = priceEl.dataset.id;
+        const vidx = Number(priceEl.dataset.vidx || 0);
+        const item = allItems.find(i => i.id === id);
+        if (!item) return;
+        const curVal = (Array.isArray(item.variants) && item.variants[vidx]) ? Number(item.variants[vidx].price) : Number(item.price);
+
+        const inp = document.createElement('input');
+        inp.type = 'number';
+        inp.step = '0.5';
+        inp.min = '0';
+        inp.value = curVal;
+        inp.className = 'inline-price-input';
+        priceEl.innerHTML = '';
+        priceEl.appendChild(inp);
+        inp.focus();
+        inp.select();
+
+        const commit = () => {
+          const val = Math.max(0, Number(inp.value) || 0);
+          if (Array.isArray(item.variants) && item.variants[vidx]) {
+            item.variants[vidx].price = val;
+            item.price = Math.min(...item.variants.map(v => Number(v.price) || 0));
+          } else {
+            item.price = val;
+          }
+          renderAllCategories();
+          saveItemPriceToServer(item);
+        };
+        inp.onblur = commit;
+        inp.onkeydown = (ev) => {
+          if (ev.key === 'Enter') { ev.preventDefault(); inp.blur(); }
+          if (ev.key === 'Escape') { renderAllCategories(); }
+        };
+      };
+    });
+  }
+
+  document.getElementById('btn-toggle-edit')?.addEventListener('click', () => {
+    editMode = !editMode;
+    applyEditBodyClass();
+    renderAllCategories();
+  });
+
+  document.getElementById('btn-sort-asc')?.addEventListener('click', () => {
+    printSortMode = 'price_asc';
+    renderAllCategories();
+    savePrintOrderToServer();
+  });
+
+  applyEditBodyClass();
+  bindRowInteractions();
+
+  (async () => {
+    try {
+      const [setRes, itemRes] = await Promise.all([
+        fetch('/.herenow/data/store_settings?limit=10', { cache: 'no-store' }),
+        fetch('/.herenow/data/menu_items?limit=100', { cache: 'no-store' })
+      ]);
+      if (!setRes.ok || !itemRes.ok) return;
       const setJson = await setRes.json();
       const itemJson = await itemRes.json();
-      const mainSet = (setJson.records || []).find(r => r?.data?.setting_key === 'main')?.data || (setJson.records || [])[0]?.data || {};
-      sortMode = mainSet.appearance?.menuSortMode || 'price_asc';
-
+      const mainRec = (setJson.records || []).find(r => r?.data?.setting_key === 'main') || (setJson.records || [])[0] || null;
+      if (mainRec?.id) {
+        settingsRecordId = mainRec.id;
+        settingsRecord = mainRec.data || {};
+        printSortMode = settingsRecord.appearance?.printSortMode || 'price_asc';
+      }
       const remoteMap = new Map();
       for (const rec of (itemJson.records || [])) {
         const p = rec?.data?.payload;
         const k = rec?.data?.item_key || p?.id;
-        if (k && p) remoteMap.set(k, p);
+        if (k && p) {
+          itemRecordIds.set(k, rec.id);
+          remoteMap.set(k, p);
+        }
       }
-
       const defMap = new Map(DEFAULTS.map(i => [i.id, i]));
-      const order = Array.isArray(mainSet.item_order) && mainSet.item_order.length ? mainSet.item_order : DEFAULTS.map(i => i.id);
+      const order = (Array.isArray(settingsRecord?.appearance?.printItemOrder) && settingsRecord.appearance.printItemOrder.length)
+        ? settingsRecord.appearance.printItemOrder
+        : (Array.isArray(settingsRecord?.item_order) && settingsRecord.item_order.length ? settingsRecord.item_order : DEFAULTS.map(i => i.id));
+
       const seen = new Set();
-      const out = [];
+      const merged = [];
       for (const id of order) {
         if (seen.has(id)) continue;
         const it = remoteMap.get(id) || defMap.get(id);
-        if (it) { out.push(it); seen.add(id); }
+        if (it) { merged.push(it); seen.add(id); }
       }
       for (const [id, it] of remoteMap.entries()) {
-        if (!seen.has(id)) { out.push(it); seen.add(id); }
+        if (!seen.has(id)) { merged.push(it); seen.add(id); }
       }
-      mergedItems = out;
-    } else {
-      const localRaw = localStorage.getItem('meem_store_config_v2');
-      if (localRaw) {
-        const parsed = JSON.parse(localRaw);
-        sortMode = parsed.appearance?.menuSortMode || 'price_asc';
-        if (Array.isArray(parsed.items)) mergedItems = parsed.items;
-      }
+      if (merged.length > 0) allItems = merged;
+      renderAllCategories();
+      setStatus(printSortMode === 'custom' ? '• ترتيب مخصص' : '• الأرخص ← الأغلى');
+    } catch {
+      // keep static fallback
     }
-
-    if (!mergedItems) return;
-    const avail = mergedItems.filter(i => i.available !== false);
-
-    for (const catId of ['pizza','shawarma','burgers','kudu','broasted','fries','fatayer','sauces','drinks']) {
-      const el = document.getElementById('cat-' + catId);
-      if (!el) continue;
-      let list = avail.filter(i => i.category === catId);
-      if (sortMode !== 'custom') {
-        list = [...list].sort((a, b) => getMin(a) - getMin(b));
-      }
-      const isMini = el.classList.contains('d-mini-grid');
-      el.innerHTML = list.map(isMini ? renderMiniHtml : renderRowHtml).join('');
-    }
-    const statusEl = document.getElementById('sync-status');
-    if (statusEl) {
-      statusEl.textContent = sortMode === 'custom' ? '• متزامن (ترتيب مخصص)' : '• متزامن (الأرخص ← الأغلى)';
-    }
-  } catch (e) {
-    // keep static fallback on offline file:// open
-  }
+  })();
 })();
 </script>
 
