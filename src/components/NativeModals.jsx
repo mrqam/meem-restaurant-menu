@@ -20,6 +20,8 @@ import {
 } from 'lucide-react';
 import { BRANCHES, SOCIAL_LINKS } from '../data/menuData';
 import { DEFAULT_DELIVERY_SETTINGS } from '../data/storeConfig';
+import { extractLocationArea, reverseGeocodeArea } from '../data/analytics';
+import { upsertCustomer } from '../data/customers';
 import MeemLogo from './MeemLogo';
 import MapLocationPicker from './MapLocationPicker';
 
@@ -95,6 +97,11 @@ function useGeolocationCapture(isAr, onCaptured) {
         const mapsUrl = `https://maps.google.com/?q=${lat},${lng}`;
         onCaptured({ lat, lng, mapsUrl });
         setLocLoading(false);
+        reverseGeocodeArea(lat, lng).then((neighborhood) => {
+          if (neighborhood) {
+            onCaptured({ lat, lng, mapsUrl, neighborhood });
+          }
+        });
       },
       () => {
         setLocLoading(false);
@@ -422,14 +429,22 @@ export function BranchSelectorDialog({
                 lat={deliveryLocation?.lat}
                 lng={deliveryLocation?.lng}
                 isAr={isAr}
-                onSelectCoordinates={(coords) =>
+                onSelectCoordinates={(coords) => {
                   onUpdateDeliveryLocation((prev) => ({
                     ...(prev || {}),
                     lat: coords.lat,
                     lng: coords.lng,
                     mapsUrl: coords.mapsUrl,
-                  }))
-                }
+                  }));
+                  reverseGeocodeArea(coords.lat, coords.lng).then((neighborhood) => {
+                    if (neighborhood) {
+                      onUpdateDeliveryLocation((prev) => ({
+                        ...(prev || {}),
+                        neighborhood,
+                      }));
+                    }
+                  });
+                }}
               />
             )}
 
@@ -787,7 +802,20 @@ export function CartDialog({
 
     const phone = activeBranch?.whatsapp || '966539550554';
     const url = `https://wa.me/${phone}?text=${encodeURIComponent(lines.join('\n'))}`;
+    const orderArea = orderMode === 'delivery' ? extractLocationArea(deliveryLocation) : '';
+    const orderAddr = orderMode === 'delivery' ? String(deliveryLocation?.address || '').trim() : '';
+    const orderMaps = orderMode === 'delivery' ? String(deliveryLocation?.mapsUrl || '').trim() : '';
+
     onOrderCompleted?.({ cart, grandTotal, orderMode, paymentMethod, deliveryLocation });
+    upsertCustomer({
+      name: customerName.trim(),
+      phone: customerPhone.trim(),
+      area: orderArea,
+      address: orderAddr,
+      mapsUrl: orderMaps,
+      orderTotal: grandTotal,
+      incrementOrder: true,
+    });
     window.open(url, '_blank', 'noopener,noreferrer');
   };
 

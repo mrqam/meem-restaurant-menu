@@ -45,7 +45,73 @@ function getSessionId() {
   }
 }
 
+const GEOCODE_CACHE_KEY = 'meem_geocode_cache_v1';
+
+function loadGeocodeCache() {
+  try {
+    const raw = localStorage.getItem(GEOCODE_CACHE_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveGeocodeCache(cache) {
+  try {
+    localStorage.setItem(GEOCODE_CACHE_KEY, JSON.stringify(cache));
+  } catch {
+    // ignore
+  }
+}
+
+export async function reverseGeocodeArea(latInput, lngInput) {
+  const lat = Number(latInput);
+  const lng = Number(lngInput);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return '';
+
+  const key = `${lat.toFixed(3)},${lng.toFixed(3)}`;
+  const cache = loadGeocodeCache();
+  if (cache[key]) return cache[key];
+
+  try {
+    const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}&accept-language=ar&zoom=16`;
+    const res = await fetch(url, { headers: { Accept: 'application/json' } });
+    if (!res.ok) return '';
+    const json = await res.json();
+    const addr = json?.address || {};
+    let area =
+      addr.neighbourhood ||
+      addr.quarter ||
+      addr.suburb ||
+      addr.residential ||
+      addr.city_district ||
+      addr.hamlet ||
+      addr.village ||
+      addr.town ||
+      addr.city ||
+      addr.county ||
+      '';
+
+    if (!area && typeof json?.display_name === 'string') {
+      const parts = json.display_name.split(/[,،]/).map((s) => s.trim()).filter(Boolean);
+      area = parts.find((p) => p.length > 2 && !/^\d+$/.test(p)) || parts[0] || '';
+    }
+
+    area = String(area || '').trim().slice(0, 80);
+    if (area) {
+      cache[key] = area;
+      saveGeocodeCache(cache);
+    }
+    return area;
+  } catch {
+    return '';
+  }
+}
+
 export function extractLocationArea(deliveryLocation) {
+  const neigh = String(deliveryLocation?.neighborhood || '').replace(/\s+/g, ' ').trim();
+  if (neigh) return neigh.slice(0, 80);
+
   const addr = String(deliveryLocation?.address || '').replace(/\s+/g, ' ').trim();
   if (addr) {
     const parts = addr
@@ -69,6 +135,9 @@ export function extractLocationArea(deliveryLocation) {
     Number.isFinite(lat) &&
     Number.isFinite(lng)
   ) {
+    const cache = loadGeocodeCache();
+    const cached = cache[`${lat.toFixed(3)},${lng.toFixed(3)}`];
+    if (cached) return cached;
     return `منطقة (${lat.toFixed(2)}, ${lng.toFixed(2)})`;
   }
   return '';
@@ -319,9 +388,37 @@ function replayAnalyticsRecords(recordsNewestFirst) {
   return data;
 }
 
+function parseCoordsFromRecord(d) {
+  if (Number.isFinite(Number(d?.location_lat)) && Number.isFinite(Number(d?.location_lng))) {
+    return { lat: Number(d.location_lat), lng: Number(d.location_lng) };
+  }
+  const url = String(d?.location_maps_url || '');
+  const m = url.match(/[?&]q=([-+]?\d+(?:\.\d+)?),([-+]?\d+(?:\.\d+)?)/);
+  if (m) return { lat: Number(m[1]), lng: Number(m[2]) };
+  return null;
+}
+
 export async function fetchServerAnalytics() {
   try {
     const records = await fetchAllAnalyticsRecords(20);
+    // Resolve any coordinate-only location_area values to real Arabic neighborhood names
+    const toResolve = [];
+    for (const rec of records) {
+      const d = rec?.data;
+      if (d?.event_type === 'order_completed' && d?.order_mode !== 'pickup') {
+        const curArea = String(d.location_area || '');
+        if (!curArea || curArea.startsWith('منطقة (')) {
+          const coords = parseCoordsFromRecord(d);
+          if (coords) toResolve.push({ d, coords });
+        }
+      }
+    }
+    for (const item of toResolve) {
+      const areaName = await reverseGeocodeArea(item.coords.lat, item.coords.lng);
+      if (areaName) {
+        item.d.location_area = areaName;
+      }
+    }
     const aggregated = replayAnalyticsRecords(records);
     saveAnalytics(aggregated);
     return aggregated;

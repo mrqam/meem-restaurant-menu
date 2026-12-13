@@ -61,6 +61,23 @@
       "access": { "read": "public", "insert": "public", "update": "public", "delete": "public" },
       "publicMutation": "open",
       "rateLimit": "360/hour/ip"
+    },
+    "customers": {
+      "fields": {
+        "customer_key": { "type": "string", "required": true, "maxLength": 100 },
+        "name": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "area": { "type": "string", "maxLength": 120 },
+        "address": { "type": "string", "maxLength": 240 },
+        "maps_url": { "type": "string", "maxLength": 300 },
+        "orders_count": { "type": "integer", "minimum": 0, "maximum": 100000 },
+        "total_spent": { "type": "number", "minimum": 0, "maximum": 10000000 },
+        "last_order_ms": { "type": "integer", "minimum": 0 },
+        "notes": { "type": "string", "maxLength": 300 }
+      },
+      "access": { "read": "public", "insert": "public", "update": "public", "delete": "public" },
+      "publicMutation": "open",
+      "rateLimit": "240/hour/ip"
     }
   }
 }

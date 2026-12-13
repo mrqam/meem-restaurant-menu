@@ -28,6 +28,9 @@ import {
   Image as ImageIcon,
   Printer,
   ExternalLink,
+  Users,
+  Download,
+  Phone,
 } from 'lucide-react';
 import { CATEGORIES } from '../data/menuData';
 import {
@@ -42,6 +45,15 @@ import {
   getAnalytics,
   resetServerAnalytics,
 } from '../data/analytics';
+import {
+  fetchCustomers,
+  upsertCustomer,
+  deleteCustomer,
+  parseImportedCustomersText,
+  importCustomersList,
+  exportCustomersCsv,
+  exportCustomersJson,
+} from '../data/customers';
 import MeemLogo from './MeemLogo';
 
 function encodeCanvasWithBudget(canvas, maxChars = 48000) {
@@ -143,6 +155,20 @@ export default function AdminDashboard({
   const [analyticsLoading, setAnalyticsLoading] = useState(false);
   const [confirmResetStats, setConfirmResetStats] = useState(false);
 
+  const [customersList, setCustomersList] = useState([]);
+  const [customersLoading, setCustomersLoading] = useState(false);
+  const [customerSearch, setCustomerSearch] = useState('');
+  const [addingCustomer, setAddingCustomer] = useState(false);
+  const [newCust, setNewCust] = useState({ name: '', phone: '', area: '', address: '', notes: '' });
+  const [customerMsg, setCustomerMsg] = useState('');
+
+  const loadCustomersFromServer = async () => {
+    setCustomersLoading(true);
+    const list = await fetchCustomers();
+    setCustomersList(list);
+    setCustomersLoading(false);
+  };
+
   const loadAnalyticsFromServer = async () => {
     setAnalyticsLoading(true);
     const fresh = await fetchServerAnalytics();
@@ -153,6 +179,8 @@ export default function AdminDashboard({
   useEffect(() => {
     if (unlocked && tab === 'analytics') {
       loadAnalyticsFromServer();
+    } else if (unlocked && tab === 'customers') {
+      loadCustomersFromServer();
     }
   }, [unlocked, tab]);
 
@@ -417,6 +445,7 @@ export default function AdminDashboard({
             { id: 'branches', icon: MapPin, label: isAr ? 'الفروع' : 'Branches' },
             { id: 'theme', icon: Palette, label: isAr ? 'الإعدادات والمظهر' : 'Settings & Design' },
             { id: 'print-menu', icon: Printer, label: isAr ? 'المنيو الورقي (A4)' : 'Print Menu (A4)' },
+            { id: 'customers', icon: Users, label: isAr ? 'العملاء' : 'Customers' },
             { id: 'analytics', icon: BarChart3, label: isAr ? 'التحليلات' : 'Analytics' },
           ].map((t) => {
             const Icon = t.icon;
@@ -1286,6 +1315,299 @@ export default function AdminDashboard({
             </div>
           </div>
         )}
+
+        {/* ================= CUSTOMERS TAB ================= */}
+        {tab === 'customers' && (() => {
+          const q = customerSearch.trim().toLowerCase();
+          const filteredCustomers = customersList.filter((c) => {
+            if (!q) return true;
+            return (
+              (c.name || '').toLowerCase().includes(q) ||
+              (c.phone || '').toLowerCase().includes(q) ||
+              (c.area || '').toLowerCase().includes(q) ||
+              (c.address || '').toLowerCase().includes(q)
+            );
+          });
+          const withPhoneCount = customersList.filter((c) => (c.phone || '').trim().length > 0).length;
+          const totalCustOrders = customersList.reduce((s, c) => s + (Number(c.ordersCount) || 0), 0);
+
+          return (
+            <div className="space-y-5">
+              {/* Top Header & Actions */}
+              <div className="bg-white rounded-2xl border border-meem-200 p-4 sm:p-5 space-y-4 shadow-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-2">
+                    <Users className="w-5 h-5 text-gold-600" />
+                    <div>
+                      <h2 className="font-black text-base text-meem-950">
+                        {isAr ? 'العملاء المسجلين' : 'Registered Customers'}
+                      </h2>
+                      <p className="text-[11px] text-meem-500">
+                        {isAr
+                          ? 'يتم حفظ العملاء تلقائياً عند إتمام الطلبات، ويمكنك الإضافة أو الاستيراد والتصدير.'
+                          : 'Customers are saved automatically on orders, and can be added, imported, or exported.'}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={customersLoading}
+                    onClick={loadCustomersFromServer}
+                    className="px-3.5 py-2 rounded-xl bg-meem-100 hover:bg-meem-200 text-xs font-black flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    <RotateCcw className={`w-3.5 h-3.5 ${customersLoading ? 'animate-spin' : ''}`} />
+                    <span>{customersLoading ? (isAr ? 'جاري التحديث...' : 'Loading...') : isAr ? 'تحديث' : 'Refresh'}</span>
+                  </button>
+                </div>
+
+                {/* 3 KPIs */}
+                <div className="grid grid-cols-3 gap-2.5">
+                  <div className="p-3 rounded-xl bg-meem-50 border border-meem-200">
+                    <span className="text-[11px] font-bold text-meem-500 block">
+                      {isAr ? 'إجمالي العملاء' : 'Total Customers'}
+                    </span>
+                    <span className="text-xl font-black text-meem-950">{customersList.length}</span>
+                  </div>
+                  <div className="p-3 rounded-xl bg-meem-50 border border-meem-200">
+                    <span className="text-[11px] font-bold text-meem-500 block">
+                      {isAr ? 'بأرقام جوال' : 'With Phone'}
+                    </span>
+                    <span className="text-xl font-black text-emerald-700">{withPhoneCount}</span>
+                  </div>
+                  <div className="p-3 rounded-xl bg-meem-50 border border-meem-200">
+                    <span className="text-[11px] font-bold text-meem-500 block">
+                      {isAr ? 'طلبات مسجلة' : 'Tracked Orders'}
+                    </span>
+                    <span className="text-xl font-black text-meem-950">{totalCustOrders}</span>
+                  </div>
+                </div>
+
+                {/* Search + Add + Import/Export */}
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative flex-1 min-w-[200px]">
+                    <Search className="w-4 h-4 text-meem-400 absolute top-1/2 -translate-y-1/2 right-3" />
+                    <input
+                      type="text"
+                      value={customerSearch}
+                      onChange={(e) => setCustomerSearch(e.target.value)}
+                      placeholder={isAr ? 'بحث بالاسم أو الجوال أو الحارة...' : 'Search by name, phone, area...'}
+                      className="w-full py-2.5 pr-9 pl-3 rounded-xl bg-meem-50 border border-meem-200 text-xs font-bold focus:outline-none focus:border-gold-500"
+                    />
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setAddingCustomer((v) => !v)}
+                    className="px-3.5 py-2.5 rounded-xl bg-meem-950 text-gold-400 font-black text-xs flex items-center gap-1.5"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>{isAr ? 'إضافة عميل' : 'Add Customer'}</span>
+                  </button>
+
+                  <label className="px-3.5 py-2.5 rounded-xl bg-gold-400/20 hover:bg-gold-400/35 text-meem-950 font-black text-xs flex items-center gap-1.5 cursor-pointer">
+                    <Upload className="w-4 h-4" />
+                    <span>{isAr ? 'استيراد (CSV / JSON)' : 'Import'}</span>
+                    <input
+                      type="file"
+                      accept=".csv,.json,text/csv,application/json"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const input = e.target;
+                        const file = input.files?.[0];
+                        if (!file) return;
+                        try {
+                          const text = await file.text();
+                          const rows = parseImportedCustomersText(text, file.name);
+                          if (rows.length === 0) {
+                            setCustomerMsg(isAr ? 'الملف فارغ أو غير متوافق' : 'No valid rows found');
+                          } else {
+                            setCustomersLoading(true);
+                            const count = await importCustomersList(rows);
+                            await loadCustomersFromServer();
+                            setCustomerMsg(
+                              isAr ? `تم استيراد ${count} عميل بنجاح ✓` : `Imported ${count} customers ✓`
+                            );
+                          }
+                        } catch {
+                          setCustomerMsg(isAr ? 'تعذر قراءة الملف' : 'Failed to parse file');
+                        } finally {
+                          input.value = '';
+                          setCustomersLoading(false);
+                        }
+                      }}
+                    />
+                  </label>
+
+                  <button
+                    type="button"
+                    onClick={() => exportCustomersCsv(customersList)}
+                    disabled={customersList.length === 0}
+                    className="px-3.5 py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-black text-xs flex items-center gap-1.5 disabled:opacity-40"
+                  >
+                    <Download className="w-4 h-4" />
+                    <span>{isAr ? 'تصدير CSV (إكسل)' : 'Export CSV'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => exportCustomersJson(customersList)}
+                    disabled={customersList.length === 0}
+                    className="px-3.5 py-2.5 rounded-xl bg-meem-100 hover:bg-meem-200 text-meem-900 font-black text-xs flex items-center gap-1.5 disabled:opacity-40"
+                  >
+                    <Download className="w-4 h-4" />
+                    <span>JSON</span>
+                  </button>
+                </div>
+
+                {customerMsg && (
+                  <p className="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2">
+                    {customerMsg}
+                  </p>
+                )}
+
+                {addingCustomer && (
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      if (!newCust.name.trim() && !newCust.phone.trim()) return;
+                      setCustomersLoading(true);
+                      await upsertCustomer({ ...newCust, incrementOrder: false });
+                      setNewCust({ name: '', phone: '', area: '', address: '', notes: '' });
+                      setAddingCustomer(false);
+                      await loadCustomersFromServer();
+                      setCustomerMsg(isAr ? 'تم حفظ العميل بنجاح ✓' : 'Customer saved ✓');
+                    }}
+                    className="p-4 rounded-xl bg-meem-50 border border-meem-200 space-y-2.5"
+                  >
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <input
+                        type="text"
+                        value={newCust.name}
+                        onChange={(e) => setNewCust({ ...newCust, name: e.target.value })}
+                        placeholder={isAr ? 'اسم العميل *' : 'Customer Name *'}
+                        className="px-3 py-2 rounded-xl bg-white border border-meem-200 text-xs font-bold"
+                      />
+                      <input
+                        type="tel"
+                        value={newCust.phone}
+                        onChange={(e) => setNewCust({ ...newCust, phone: e.target.value })}
+                        placeholder={isAr ? 'رقم الجوال (05xxxxxxxx)' : 'Phone'}
+                        className="px-3 py-2 rounded-xl bg-white border border-meem-200 text-xs font-bold"
+                      />
+                      <input
+                        type="text"
+                        value={newCust.area}
+                        onChange={(e) => setNewCust({ ...newCust, area: e.target.value })}
+                        placeholder={isAr ? 'الحارة / المنطقة (مثال: حارة العزيزية)' : 'Area / Neighborhood'}
+                        className="px-3 py-2 rounded-xl bg-white border border-meem-200 text-xs font-bold"
+                      />
+                      <input
+                        type="text"
+                        value={newCust.address}
+                        onChange={(e) => setNewCust({ ...newCust, address: e.target.value })}
+                        placeholder={isAr ? 'العنوان التفصيلي (اختياري)' : 'Detailed Address'}
+                        className="px-3 py-2 rounded-xl bg-white border border-meem-200 text-xs font-bold"
+                      />
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="submit"
+                        className="px-4 py-2 rounded-xl bg-meem-950 text-gold-400 text-xs font-black"
+                      >
+                        {isAr ? 'حفظ العميل' : 'Save Customer'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAddingCustomer(false)}
+                        className="px-4 py-2 rounded-xl bg-meem-200 text-meem-800 text-xs font-black"
+                      >
+                        {isAr ? 'إلغاء' : 'Cancel'}
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
+
+              {/* Customers List */}
+              {filteredCustomers.length === 0 ? (
+                <div className="bg-white rounded-2xl border border-meem-200 p-8 text-center text-xs text-meem-500 font-bold">
+                  {isAr
+                    ? 'لا يوجد عملاء مسجلين بعد. يتم تسجيل العملاء تلقائياً عند الطلب أو عبر الإضافة والاستيراد.'
+                    : 'No registered customers yet.'}
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {filteredCustomers.map((c) => {
+                    const waDigits = String(c.phone || '').replace(/[^\d]/g, '');
+                    const waNum = waDigits.startsWith('05') ? `966${waDigits.slice(1)}` : waDigits;
+                    return (
+                      <div
+                        key={c.id}
+                        className="bg-white rounded-2xl border border-meem-200 p-4 space-y-2 shadow-sm"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <h3 className="font-black text-sm text-meem-950 truncate">
+                              {c.name || (isAr ? 'عميل ميم' : 'Customer')}
+                            </h3>
+                            {c.phone && (
+                              <div className="flex items-center gap-2 mt-0.5">
+                                <span dir="ltr" className="text-xs font-bold text-meem-700">
+                                  {c.phone}
+                                </span>
+                                {waNum.length >= 9 && (
+                                  <a
+                                    href={`https://wa.me/${waNum}`}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-black inline-flex items-center gap-1"
+                                  >
+                                    <Phone className="w-2.5 h-2.5" />
+                                    <span>{isAr ? 'واتساب' : 'WhatsApp'}</span>
+                                  </a>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await deleteCustomer(c.id);
+                              setCustomersList((prev) => prev.filter((x) => x.id !== c.id));
+                            }}
+                            className="p-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-600"
+                            title={isAr ? 'حذف' : 'Delete'}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+                          {c.area && (
+                            <span className="px-2 py-0.5 rounded-md bg-gold-100 text-meem-950 inline-flex items-center gap-1">
+                              <MapPin className="w-3 h-3 text-gold-700" />
+                              {c.area}
+                            </span>
+                          )}
+                          <span className="px-2 py-0.5 rounded-md bg-meem-100 text-meem-800">
+                            {c.ordersCount || 0} {isAr ? 'طلب' : 'orders'}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800">
+                            {Math.round(c.totalSpent || 0)} ﷼
+                          </span>
+                        </div>
+
+                        {c.address && (
+                          <p className="text-[11px] text-meem-500 truncate">{c.address}</p>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         {/* ================= ANALYTICS TAB ================= */}
         {tab === 'analytics' && (() => {
