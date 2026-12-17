@@ -7,8 +7,8 @@ export default function MapLocationPicker({ lat, lng, isAr, onSelectCoordinates 
   const mapRef = useRef(null);
   const markerRef = useRef(null);
 
-  const initialLat = lat ? Number(lat) : 24.7136;
-  const initialLng = lng ? Number(lng) : 46.6753;
+  const initialLat = lat ? Number(lat) : 26.8833;
+  const initialLng = lng ? Number(lng) : 40.32;
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
@@ -42,7 +42,7 @@ export default function MapLocationPicker({ lat, lng, isAr, onSelectCoordinates 
       onSelectCoordinates({
         lat: la,
         lng: ln,
-        mapsUrl: `https://maps.google.com/?q=${la},${ln}`,
+        mapsUrl: `https://www.google.com/maps?q=${la},${ln}`,
       });
     };
 

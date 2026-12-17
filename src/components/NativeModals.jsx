@@ -82,37 +82,77 @@ function useNativeDialog(isOpen, onClose) {
 function useGeolocationCapture(isAr, onCaptured) {
   const [locLoading, setLocLoading] = useState(false);
   const [locError, setLocError] = useState('');
+  const watchIdRef = useRef(null);
+  const timerRef = useRef(null);
+
+  const stopWatch = () => {
+    if (watchIdRef.current !== null && navigator.geolocation) {
+      navigator.geolocation.clearWatch(watchIdRef.current);
+      watchIdRef.current = null;
+    }
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  };
+
+  useEffect(() => stopWatch, []);
 
   const captureGps = () => {
     if (!navigator.geolocation) {
       setLocError(isAr ? 'المتصفح لا يدعم تحديد الموقع' : 'Geolocation not supported');
       return;
     }
+    stopWatch();
     setLocLoading(true);
     setLocError('');
-    navigator.geolocation.getCurrentPosition(
+    let bestAcc = Infinity;
+    let lastPos = null;
+
+    const commitPosition = (pos) => {
+      const lat = pos.coords.latitude.toFixed(6);
+      const lng = pos.coords.longitude.toFixed(6);
+      const accuracy = Math.round(pos.coords.accuracy || 0);
+      const mapsUrl = `https://www.google.com/maps?q=${lat},${lng}`;
+      onCaptured({ lat, lng, mapsUrl, accuracy });
+      reverseGeocodeArea(lat, lng).then((neighborhood) => {
+        if (neighborhood) {
+          onCaptured({ lat, lng, mapsUrl, accuracy, neighborhood });
+        }
+      });
+    };
+
+    watchIdRef.current = navigator.geolocation.watchPosition(
       (pos) => {
-        const lat = pos.coords.latitude.toFixed(6);
-        const lng = pos.coords.longitude.toFixed(6);
-        const mapsUrl = `https://maps.google.com/?q=${lat},${lng}`;
-        onCaptured({ lat, lng, mapsUrl });
-        setLocLoading(false);
-        reverseGeocodeArea(lat, lng).then((neighborhood) => {
-          if (neighborhood) {
-            onCaptured({ lat, lng, mapsUrl, neighborhood });
-          }
-        });
+        const acc = Number(pos.coords.accuracy) || 9999;
+        if (!lastPos || acc < bestAcc) {
+          bestAcc = acc;
+          lastPos = pos;
+          commitPosition(pos);
+        }
+        if (acc <= 50) {
+          stopWatch();
+          setLocLoading(false);
+        }
       },
       () => {
-        setLocLoading(false);
-        setLocError(
-          isAr
-            ? 'تعذر الوصول للموقع. يرجى السماح بالوصول للموقع أو كتابة العنوان يدوياً.'
-            : 'Location access denied. Please allow permission or enter address manually.'
-        );
+        if (!lastPos) {
+          stopWatch();
+          setLocLoading(false);
+          setLocError(
+            isAr
+              ? 'تعذر الوصول للموقع. يرجى السماح بالوصول للموقع أو تحديد موقعك يدوياً على الخريطة.'
+              : 'Location access denied. Please allow permission or pin your location on the map.'
+          );
+        }
       },
-      { enableHighAccuracy: true, timeout: 10000 }
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 12000 }
     );
+
+    timerRef.current = setTimeout(() => {
+      stopWatch();
+      setLocLoading(false);
+    }, 4500);
   };
 
   return { locLoading, locError, captureGps };
@@ -345,6 +385,8 @@ export function BranchSelectorDialog({
       lat: coords.lat,
       lng: coords.lng,
       mapsUrl: coords.mapsUrl,
+      ...(coords.accuracy !== undefined ? { accuracy: coords.accuracy } : {}),
+      ...(coords.neighborhood ? { neighborhood: coords.neighborhood } : {}),
     }));
   });
 
@@ -435,6 +477,7 @@ export function BranchSelectorDialog({
                     lat: coords.lat,
                     lng: coords.lng,
                     mapsUrl: coords.mapsUrl,
+                    accuracy: 0,
                   }));
                   reverseGeocodeArea(coords.lat, coords.lng).then((neighborhood) => {
                     if (neighborhood) {
@@ -456,22 +499,37 @@ export function BranchSelectorDialog({
                 </span>
               </div>
             ) : deliveryLocation?.mapsUrl ? (
-              <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between text-[11px] font-bold text-emerald-800">
-                <span className="flex items-center gap-1.5">
-                  <Check className="w-4 h-4" />
-                  <span>
-                    {isAr ? 'تم تحديد موقعك على الخريطة ✓' : 'Location set on map ✓'}
+              <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 space-y-1 text-[11px] font-bold text-emerald-800">
+                <div className="flex items-center justify-between">
+                  <span className="flex items-center gap-1.5">
+                    <Check className="w-4 h-4 flex-shrink-0" />
+                    <span>
+                      {deliveryLocation.neighborhood
+                        ? isAr
+                          ? `الموقع: ${deliveryLocation.neighborhood}`
+                          : `Location: ${deliveryLocation.neighborhood}`
+                        : isAr
+                        ? 'تم تحديد موقعك على الخريطة ✓'
+                        : 'Location set on map ✓'}
+                    </span>
                   </span>
-                </span>
-                <a
-                  href={deliveryLocation.mapsUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="underline flex items-center gap-1"
-                >
-                  <span>{isAr ? 'عرض' : 'View'}</span>
-                  <ExternalLink className="w-3 h-3" />
-                </a>
+                  <a
+                    href={deliveryLocation.mapsUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="underline flex items-center gap-1 flex-shrink-0"
+                  >
+                    <span>{isAr ? 'عرض' : 'View'}</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                </div>
+                {Number(deliveryLocation.accuracy) > 350 && (
+                  <p className="text-[10px] text-amber-700">
+                    {isAr
+                      ? `ملاحظة: دقة الشبكة تقريبية (${deliveryLocation.accuracy}م) — اسحب الدبوس على الخريطة فوق لموقع منزلك بدقة.`
+                      : `Note: Approximate network accuracy (${deliveryLocation.accuracy}m) — drag the pin to your exact spot.`}
+                  </p>
+                )}
               </div>
             ) : locError ? (
               <p className="text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded-xl p-2">
@@ -676,6 +734,22 @@ export function MobileNavDialog({
   );
 }
 
+const CUSTOMER_PROFILE_KEY = 'meem_customer_profile_v1';
+
+function normalizeDigits(str) {
+  return String(str || '')
+    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)));
+}
+
+function isValidCustomerPhone(phone) {
+  const digits = normalizeDigits(phone).replace(/[^\d]/g, '');
+  if (/^05\d{8}$/.test(digits)) return true;
+  if (/^5\d{8}$/.test(digits)) return true;
+  if (/^9665\d{8}$/.test(digits)) return true;
+  return digits.length >= 9 && digits.length <= 15;
+}
+
 export function CartDialog({
   open,
   isAr,
@@ -694,11 +768,37 @@ export function CartDialog({
   onClose,
 }) {
   const dialogRef = useNativeDialog(open, onClose);
-  const [customerName, setCustomerName] = useState('');
-  const [customerPhone, setCustomerPhone] = useState('');
+  const [customerName, setCustomerName] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(CUSTOMER_PROFILE_KEY) || '{}');
+      return saved.name || '';
+    } catch {
+      return '';
+    }
+  });
+  const [customerPhone, setCustomerPhone] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(CUSTOMER_PROFILE_KEY) || '{}');
+      return saved.phone || '';
+    } catch {
+      return '';
+    }
+  });
+  const [formError, setFormError] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('card'); // 'card' | 'cash' | 'split'
   const [splitCash, setSplitCash] = useState('');
   const [splitCard, setSplitCard] = useState('');
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        CUSTOMER_PROFILE_KEY,
+        JSON.stringify({ name: customerName.trim(), phone: customerPhone.trim() })
+      );
+    } catch {
+      // ignore
+    }
+  }, [customerName, customerPhone]);
 
   const activeBranch =
     branches.find((b) => b.id === selectedBranchId) || branches[0];
@@ -716,8 +816,36 @@ export function CartDialog({
   const belowMinOrder = minOrderAmount > 0 && subtotal < minOrderAmount;
   const remainingForMin = Math.max(0, minOrderAmount - subtotal);
 
+  const hasValidLocation =
+    orderMode !== 'delivery' || Boolean(deliveryLocation?.mapsUrl && deliveryLocation?.lat && deliveryLocation?.lng);
+
   const handleCheckoutWhatsApp = () => {
     if (cart.length === 0 || belowMinOrder) return;
+
+    const cleanName = customerName.trim();
+    const cleanPhone = normalizeDigits(customerPhone).trim();
+
+    if (cleanName.length < 2) {
+      setFormError(isAr ? 'يرجى إدخال اسم الزبون (إلزامي).' : 'Please enter your name (required).');
+      return;
+    }
+    if (!isValidCustomerPhone(cleanPhone)) {
+      setFormError(
+        isAr
+          ? 'يرجى إدخال رقم جوال صحيح (مثال: 05xxxxxxxx) — إلزامي.'
+          : 'Please enter a valid mobile number (required).'
+      );
+      return;
+    }
+    if (orderMode === 'delivery' && !hasValidLocation) {
+      setFormError(
+        isAr
+          ? 'يرجى تحديد موقع التوصيل على الخريطة أولاً (إلزامي).'
+          : 'Please set your delivery location on the map first (required).'
+      );
+      return;
+    }
+    setFormError('');
 
     const lines = [];
     lines.push(isAr ? '🟡 *طلب جديد — مطعم ميم (MEEM)*' : '🟡 *New Order — MEEM Restaurant*');
@@ -726,15 +854,16 @@ export function CartDialog({
         ? `📍 *نوع الطلب:* ${orderMode === 'delivery' ? 'توصيل' : 'استلام من المطعم'}`
         : `📍 *Order Type:* ${orderMode === 'delivery' ? 'Delivery' : 'Pickup'}`
     );
-    if (customerName.trim()) {
-      lines.push(isAr ? `👤 *الاسم:* ${customerName.trim()}` : `👤 *Name:* ${customerName.trim()}`);
-    }
-    if (customerPhone.trim()) {
-      lines.push(
-        isAr ? `📱 *الجوال:* ${customerPhone.trim()}` : `📱 *Phone:* ${customerPhone.trim()}`
-      );
-    }
+    lines.push(isAr ? `👤 *الاسم:* ${cleanName}` : `👤 *Name:* ${cleanName}`);
+    lines.push(isAr ? `📱 *الجوال:* ${cleanPhone}` : `📱 *Phone:* ${cleanPhone}`);
     if (orderMode === 'delivery') {
+      if (deliveryLocation?.neighborhood?.trim()) {
+        lines.push(
+          isAr
+            ? `🏘️ *الحي / الحارة:* ${deliveryLocation.neighborhood.trim()}`
+            : `🏘️ *Neighborhood:* ${deliveryLocation.neighborhood.trim()}`
+        );
+      }
       if (deliveryLocation?.address?.trim()) {
         lines.push(
           isAr
@@ -973,19 +1102,30 @@ export function CartDialog({
 
               {/* Customer Details + Payment Method */}
               <div className="space-y-3 pt-2 border-t border-meem-200">
-                <div className="grid grid-cols-2 gap-2">
+                <p className="text-xs font-black text-meem-900">
+                  {isAr ? 'بيانات الزبون (إلزامي)' : 'Customer Details (Required)'}
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <input
                     type="text"
+                    required
                     value={customerName}
-                    onChange={(e) => setCustomerName(e.target.value)}
-                    placeholder={isAr ? 'الاسم (اختياري)' : 'Name (optional)'}
+                    onChange={(e) => {
+                      setCustomerName(e.target.value);
+                      if (formError) setFormError('');
+                    }}
+                    placeholder={isAr ? 'اسم الزبون * (إلزامي)' : 'Customer Name *'}
                     className="px-3.5 py-2.5 rounded-xl bg-meem-50 border border-meem-200 text-xs font-bold focus:outline-none focus:border-gold-500"
                   />
                   <input
                     type="tel"
+                    required
                     value={customerPhone}
-                    onChange={(e) => setCustomerPhone(e.target.value)}
-                    placeholder={isAr ? 'رقم الجوال (اختياري)' : 'Phone (optional)'}
+                    onChange={(e) => {
+                      setCustomerPhone(e.target.value);
+                      if (formError) setFormError('');
+                    }}
+                    placeholder={isAr ? 'رقم الجوال * (05xxxxxxxx)' : 'Mobile * (05xxxxxxxx)'}
                     className="px-3.5 py-2.5 rounded-xl bg-meem-50 border border-meem-200 text-xs font-bold focus:outline-none focus:border-gold-500"
                   />
                 </div>
@@ -1089,6 +1229,21 @@ export function CartDialog({
                     {appliedDeliveryFee} {isAr ? '﷼' : 'SAR'}
                   </span>
                 </div>
+              </div>
+            )}
+
+            {formError && (
+              <div className="p-2.5 rounded-xl bg-red-50 border border-red-300 text-red-800 text-xs font-extrabold flex items-center justify-between gap-2">
+                <span>{formError}</span>
+                {orderMode === 'delivery' && !hasValidLocation && (
+                  <button
+                    type="button"
+                    onClick={onOpenBranchSelector}
+                    className="px-2.5 py-1 rounded-lg bg-red-600 text-white text-[11px] font-black flex-shrink-0"
+                  >
+                    {isAr ? 'تحديد الموقع' : 'Set Location'}
+                  </button>
+                )}
               </div>
             )}
 

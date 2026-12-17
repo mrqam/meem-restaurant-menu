@@ -59,12 +59,12 @@ export default function App() {
   const [orderMode, setOrderMode] = useState('delivery'); // 'delivery' | 'pickup'
   const [deliveryLocation, setDeliveryLocation] = useState(() => {
     try {
-      const saved = localStorage.getItem(LOCATION_STORAGE_KEY);
+      const saved = sessionStorage.getItem(LOCATION_STORAGE_KEY);
       return saved
         ? JSON.parse(saved)
-        : { lat: null, lng: null, mapsUrl: '', address: '' };
+        : { lat: null, lng: null, mapsUrl: '', address: '', neighborhood: '', accuracy: null };
     } catch {
-      return { lat: null, lng: null, mapsUrl: '', address: '' };
+      return { lat: null, lng: null, mapsUrl: '', address: '', neighborhood: '', accuracy: null };
     }
   });
   const [isBranchModalOpen, setIsBranchModalOpen] = useState(false);
@@ -108,7 +108,7 @@ export default function App() {
 
   useEffect(() => {
     try {
-      localStorage.setItem(LOCATION_STORAGE_KEY, JSON.stringify(deliveryLocation));
+      sessionStorage.setItem(LOCATION_STORAGE_KEY, JSON.stringify(deliveryLocation));
     } catch {
       // ignore storage quota errors
     }
