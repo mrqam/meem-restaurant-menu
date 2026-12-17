@@ -22,10 +22,10 @@ export default function MapLocationPicker({ lat, lng, isAr, onSelectCoordinates 
     });
 
     const streetLayer = L.tileLayer(
-      'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
+      'https://mt{s}.google.com/vt/lyrs=m&hl=ar&x={x}&y={y}&z={z}',
       {
-        attribution: '&copy; CARTO &copy; OpenStreetMap',
-        subdomains: 'abcd',
+        attribution: '&copy; Google Maps',
+        subdomains: ['0', '1', '2', '3'],
         maxZoom: 20,
       }
     ).addTo(map);
@@ -88,17 +88,18 @@ export default function MapLocationPicker({ lat, lng, isAr, onSelectCoordinates 
     const nextLayer =
       mapStyle === 'satellite'
         ? L.tileLayer(
-            'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+            'https://mt{s}.google.com/vt/lyrs=y&hl=ar&x={x}&y={y}&z={z}',
             {
-              attribution: '&copy; Esri',
-              maxZoom: 19,
+              attribution: '&copy; Google Maps',
+              subdomains: ['0', '1', '2', '3'],
+              maxZoom: 20,
             }
           )
         : L.tileLayer(
-            'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
+            'https://mt{s}.google.com/vt/lyrs=m&hl=ar&x={x}&y={y}&z={z}',
             {
-              attribution: '&copy; CARTO &copy; OpenStreetMap',
-              subdomains: 'abcd',
+              attribution: '&copy; Google Maps',
+              subdomains: ['0', '1', '2', '3'],
               maxZoom: 20,
             }
           );
