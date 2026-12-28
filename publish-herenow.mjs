@@ -99,6 +99,14 @@ function prepareHtmlFiles(origin) {
     fs.mkdirSync(destDataDir, { recursive: true });
     fs.copyFileSync(srcDataManifest, path.join(destDataDir, 'data.json'));
   }
+
+  // Also copy .herenow/proxy.json when configured for Meta WhatsApp Cloud API
+  const srcProxyManifest = path.resolve('public', '.herenow', 'proxy.json');
+  if (fs.existsSync(srcProxyManifest)) {
+    const destDataDir = path.join(DIST_DIR, '.herenow');
+    fs.mkdirSync(destDataDir, { recursive: true });
+    fs.copyFileSync(srcProxyManifest, path.join(destDataDir, 'proxy.json'));
+  }
 }
 
 async function deployOnce(apiKey, existingSlug) {
@@ -164,6 +172,13 @@ async function deployOnce(apiKey, existingSlug) {
   if (!finalizeRes.ok) {
     const finErr = await finalizeRes.text();
     throw new Error(`Finalize failed: ${finalizeRes.status}\n${finErr}`);
+  }
+  const finalizeData = await finalizeRes.json().catch(() => ({}));
+  if (Array.isArray(finalizeData?.warnings) && finalizeData.warnings.length > 0) {
+    console.warn('⚠️ here.now finalize warnings:', JSON.stringify(finalizeData.warnings, null, 2));
+  }
+  if (finalizeData?.proxyRoutesPendingEnable) {
+    console.warn('⚠️ Proxy routes require one-time Enable in here.now dashboard Manage panel.');
   }
 
   return initData;
