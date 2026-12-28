@@ -3,6 +3,24 @@ export const SITE_DATA_BASE = '/.herenow/data';
 const ANALYTICS_KEY = 'meem_analytics_v1';
 const VISIT_COUNTED_KEY = 'meem_visit_counted_v1';
 const SESSION_ID_KEY = 'meem_analytics_session_id_v1';
+const CART_CONTACT_KEY = 'meem_cart_contact_v1';
+
+// The logs below are only for the admin list. All KPIs (orders, sales, abandoned
+// carts) come from counters that are never cut, so numbers can only go up.
+const MAX_ORDER_LOG = 200;
+const MAX_ABANDONED_LOG = 100;
+
+// Guards a double submit in the same page, so one cart never becomes two orders.
+let lastOrderSignature = { ts: 0, total: 0, items: 0 };
+
+function normalizeEventPhone(raw) {
+  let digits = String(raw || '').replace(/[^\d]/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('00')) digits = digits.slice(2);
+  if (digits.startsWith('05') && digits.length === 10) digits = `966${digits.slice(1)}`;
+  else if (digits.startsWith('5') && digits.length === 9) digits = `966${digits}`;
+  return digits.length >= 10 ? digits.slice(-12) : '';
+}
 
 function createEmptyAnalytics() {
   return {
@@ -17,8 +35,47 @@ function createEmptyAnalytics() {
     paymentMethods: { card: 0, cash: 0, split: 0 },
     completedOrders: [],
     abandonedCarts: [],
+    ordersCount: 0,
+    totalRevenue: 0,
+    abandonedCount: 0,
+    abandonedValue: 0,
     activeSessionCart: null,
   };
+}
+
+function syncAbandonedTotals(data) {
+  data.abandonedCount = data.abandonedCarts.length;
+  data.abandonedValue =
+    Math.round(data.abandonedCarts.reduce((s, c) => s + (Number(c.total) || 0), 0) * 100) / 100;
+}
+
+export function saveCartContact({ name, phone }) {
+  try {
+    const cleanName = String(name || '').trim().slice(0, 120);
+    const cleanPhone = String(phone || '').trim().slice(0, 40);
+    if (!cleanName && !cleanPhone) return;
+    sessionStorage.setItem(CART_CONTACT_KEY, JSON.stringify({ name: cleanName, phone: cleanPhone }));
+  } catch {
+    // ignore
+  }
+}
+
+export function getCartContact() {
+  try {
+    const raw = sessionStorage.getItem(CART_CONTACT_KEY);
+    const parsed = raw ? JSON.parse(raw) : null;
+    return { name: parsed?.name || '', phone: parsed?.phone || '' };
+  } catch {
+    return { name: '', phone: '' };
+  }
+}
+
+export function clearCartContact() {
+  try {
+    sessionStorage.removeItem(CART_CONTACT_KEY);
+  } catch {
+    // ignore
+  }
 }
 
 function makeIdempotencyKey() {
@@ -42,6 +99,14 @@ function getSessionId() {
     return sid;
   } catch {
     return `sess-${Date.now()}`;
+  }
+}
+
+export function rotateSessionId() {
+  try {
+    sessionStorage.removeItem(SESSION_ID_KEY);
+  } catch {
+    // ignore
   }
 }
 
@@ -205,6 +270,8 @@ function buildEventBody(type, payload = {}) {
   if (payload.orderMode) record.order_mode = String(payload.orderMode).slice(0, 24);
   if (payload.paymentMethod) record.payment_method = String(payload.paymentMethod).slice(0, 24);
   if (payload.itemsSummary) record.items_summary = String(payload.itemsSummary).slice(0, 1200);
+  if (payload.customerName) record.customer_name = String(payload.customerName).slice(0, 120);
+  if (payload.customerPhone) record.customer_phone = String(payload.customerPhone).slice(0, 40);
   if (Array.isArray(payload.items)) record.order_items = { items: payload.items };
   if (payload.locationArea) record.location_area = String(payload.locationArea).slice(0, 120);
   if (payload.locationAddress) record.location_address = String(payload.locationAddress).slice(0, 240);
@@ -256,7 +323,9 @@ function sendServerEvent(type, payload = {}, useBeacon = false) {
   }
 }
 
-async function fetchAllAnalyticsRecords(maxPages = 20) {
+// Returns { records, truncated }. truncated means the page cap stopped the read, so
+// the oldest events are missing and the totals can look lower than the truth.
+async function fetchAllAnalyticsRecords(maxPages = 200) {
   const all = [];
   let cursor = '';
   for (let page = 0; page < maxPages; page += 1) {
@@ -268,15 +337,22 @@ async function fetchAllAnalyticsRecords(maxPages = 20) {
     const json = await res.json();
     const batch = Array.isArray(json.records) ? json.records : [];
     all.push(...batch);
-    if (!json.nextCursor || batch.length === 0) break;
+    if (!json.nextCursor || batch.length === 0) return { records: all, truncated: false };
     cursor = json.nextCursor;
   }
-  return all;
+  return { records: all, truncated: true };
 }
 
-function replayAnalyticsRecords(recordsNewestFirst) {
+export function replayAnalyticsRecords(recordsNewestFirst) {
   const data = createEmptyAnalytics();
   const ordered = [...recordsNewestFirst].reverse(); // oldest -> newest
+  const abandonedMap = new Map(); // sessionId -> latest abandoned cart
+  const orderedSessions = new Set(); // a session that ordered once cannot leave a cart
+  const visitSessions = new Set();
+  const menuSessions = new Set();
+  const cartSessions = new Set();
+  const lastOrderBySession = new Map(); // guards old duplicate order events
+  const lastOrderByPhone = new Map(); // guards the same order sent from two sessions
 
   const ensureProduct = (id, nameAr) => {
     if (!data.productStats[id]) {
@@ -299,11 +375,14 @@ function replayAnalyticsRecords(recordsNewestFirst) {
     const ts = Number(d.ts) || (rec.createdAt ? new Date(rec.createdAt).getTime() : Date.now());
     const dayKey = d.day_key || new Date(ts).toISOString().slice(0, 10);
 
+    const sid = d.session_id ? String(d.session_id) : '';
     if (type === 'visit') {
       data.totalVisits += 1;
+      if (sid) visitSessions.add(sid);
       data.dailyVisits[dayKey] = (data.dailyVisits[dayKey] || 0) + 1;
     } else if (type === 'menu_open') {
       data.menuOpens += 1;
+      if (sid) menuSessions.add(sid);
     } else if (type === 'cart_open') {
       data.cartOpens += 1;
     } else if (type === 'product_view' && d.item_id) {
@@ -312,26 +391,56 @@ function replayAnalyticsRecords(recordsNewestFirst) {
     } else if (type === 'add_to_cart') {
       const qty = Math.max(1, Number(d.qty) || 1);
       data.totalAddToCart += qty;
+      if (sid) cartSessions.add(sid);
       if (d.item_id) {
         const prod = ensureProduct(d.item_id, d.item_name);
         prod.added += qty;
       }
     } else if (type === 'cart_abandoned') {
-      const sid = d.session_id || rec.id;
-      const abandoned = {
-        id: sid,
-        timestamp: ts,
-        itemsCount: Number(d.items_count) || 0,
-        total: Number(d.total) || 0,
-        itemsSummary: d.items_summary || '',
-      };
-      data.abandonedCarts = [
-        abandoned,
-        ...data.abandonedCarts.filter((c) => c.id !== sid),
-      ].slice(0, 30);
+      const sid = String(d.session_id || rec.id);
+      if (orderedSessions.has(sid)) {
+        // ignored: old clients sent an abandon event right after the order
+      } else if ((Number(d.items_count) || 0) > 0) {
+        abandonedMap.set(sid, {
+          id: sid,
+          timestamp: ts,
+          itemsCount: Number(d.items_count) || 0,
+          total: Number(d.total) || 0,
+          itemsSummary: d.items_summary || '',
+          customerName: d.customer_name || '',
+          customerPhone: d.customer_phone || '',
+        });
+      }
     } else if (type === 'order_completed') {
-      if (d.session_id) {
-        data.abandonedCarts = data.abandonedCarts.filter((c) => c.id !== d.session_id);
+      const orderTotalValue = Number(d.total) || 0;
+      const sid = d.session_id ? String(d.session_id) : '';
+      const phone = normalizeEventPhone(d.customer_phone);
+      if (sid) {
+        const last = lastOrderBySession.get(sid);
+        // The site sends one order per session. A second one in the same session
+        // is a double click, whatever the amount says.
+        if (last && ts - last.ts <= 30 * 60 * 1000) continue;
+        lastOrderBySession.set(sid, { ts, total: orderTotalValue });
+        orderedSessions.add(sid);
+        abandonedMap.delete(sid);
+      }
+      if (phone) {
+        const lastPhone = lastOrderByPhone.get(phone);
+        // Same phone, same amount, a few minutes apart: one order, not two.
+        if (
+          lastPhone &&
+          lastPhone.total === orderTotalValue &&
+          Math.abs(ts - lastPhone.ts) <= 5 * 60 * 1000
+        ) {
+          continue;
+        }
+        lastOrderByPhone.set(phone, { ts, total: orderTotalValue });
+        // A cart from the same phone just before its order is not abandoned.
+        for (const [cartId, cart] of abandonedMap) {
+          if (normalizeEventPhone(cart.customerPhone) === phone && cart.timestamp <= ts) {
+            abandonedMap.delete(cartId);
+          }
+        }
       }
       if (d.order_mode === 'pickup') data.orderModes.pickup += 1;
       else data.orderModes.delivery += 1;
@@ -352,6 +461,8 @@ function replayAnalyticsRecords(recordsNewestFirst) {
       }
 
       const orderTotal = Number(d.total) || 0;
+      data.ordersCount += 1;
+      data.totalRevenue = Math.round((data.totalRevenue + orderTotal) * 100) / 100;
       if (d.order_mode !== 'pickup' && d.location_area) {
         const prevLoc = data.locationStats[d.location_area] || {
           area: d.location_area,
@@ -381,9 +492,24 @@ function replayAnalyticsRecords(recordsNewestFirst) {
         locationAddress: d.location_address || '',
         locationMapsUrl: d.location_maps_url || '',
       };
-      data.completedOrders = [orderRecord, ...data.completedOrders].slice(0, 30);
+      data.completedOrders = [orderRecord, ...data.completedOrders].slice(0, MAX_ORDER_LOG);
     }
   }
+
+  const abandonedList = [...abandonedMap.values()].sort((a, b) => b.timestamp - a.timestamp);
+  data.abandonedCarts = abandonedList.slice(0, MAX_ABANDONED_LOG);
+  data.abandonedCount = abandonedList.length;
+  data.abandonedValue =
+    Math.round(abandonedList.reduce((s, c) => s + (Number(c.total) || 0), 0) * 100) / 100;
+
+  // Funnel counts unique sessions so every bar is a true share of visits (0-100%)
+  const uniqueVisits = visitSessions.size > 0 ? Math.max(visitSessions.size, data.totalVisits) : data.totalVisits;
+  data.funnel = {
+    visits: uniqueVisits,
+    menuOpens: menuSessions.size > 0 ? Math.min(menuSessions.size, uniqueVisits) : Math.min(data.menuOpens, uniqueVisits),
+    addedToCart: cartSessions.size > 0 ? Math.min(cartSessions.size, uniqueVisits) : Math.min(data.totalAddToCart, uniqueVisits),
+    completedOrders: Math.min(data.ordersCount, uniqueVisits),
+  };
 
   return data;
 }
@@ -400,7 +526,7 @@ function parseCoordsFromRecord(d) {
 
 export async function fetchServerAnalytics() {
   try {
-    const records = await fetchAllAnalyticsRecords(20);
+    const { records, truncated } = await fetchAllAnalyticsRecords(200);
     // Resolve any coordinate-only location_area values to real Arabic neighborhood names
     const toResolve = [];
     for (const rec of records) {
@@ -420,6 +546,16 @@ export async function fetchServerAnalytics() {
       }
     }
     const aggregated = replayAnalyticsRecords(records);
+    // Only a cut-off read needs the old totals. A full read is the truth, so a
+    // corrected number goes down when it must.
+    if (truncated) {
+      const cached = getAnalytics();
+      aggregated.ordersCount = Math.max(aggregated.ordersCount, Number(cached.ordersCount) || 0);
+      aggregated.totalRevenue = Math.max(
+        aggregated.totalRevenue,
+        Number(cached.totalRevenue) || 0
+      );
+    }
     saveAnalytics(aggregated);
     return aggregated;
   } catch {
@@ -430,7 +566,7 @@ export async function fetchServerAnalytics() {
 export async function resetServerAnalytics() {
   const empty = resetAnalytics();
   try {
-    const records = await fetchAllAnalyticsRecords(20);
+    const { records } = await fetchAllAnalyticsRecords(200);
     for (let i = 0; i < records.length; i += 5) {
       const chunk = records.slice(i, i + 5);
       await Promise.all(
@@ -549,16 +685,29 @@ export function trackCartAbandoned(cart, useBeacon = false) {
   const data = getAnalytics();
   const sessionId = getSessionId();
   const summary = summarizeCart(cart);
+  const contact = getCartContact();
   const record = {
     id: sessionId,
     timestamp: Date.now(),
     ...summary,
+    customerName: contact.name,
+    customerPhone: contact.phone,
   };
   const filtered = data.abandonedCarts.filter((c) => c.id !== sessionId);
-  data.abandonedCarts = [record, ...filtered].slice(0, 30);
+  data.abandonedCarts = [record, ...filtered].slice(0, MAX_ABANDONED_LOG);
+  syncAbandonedTotals(data);
   data.activeSessionCart = record;
   saveAnalytics(data);
-  sendServerEvent('cart_abandoned', { sessionId, ...summary }, useBeacon);
+  sendServerEvent(
+    'cart_abandoned',
+    {
+      sessionId,
+      ...summary,
+      customerName: contact.name,
+      customerPhone: contact.phone,
+    },
+    useBeacon
+  );
 }
 
 export function trackOrderCompleted({
@@ -567,6 +716,8 @@ export function trackOrderCompleted({
   orderMode,
   paymentMethod,
   deliveryLocation,
+  customerName = '',
+  customerPhone = '',
 }) {
   if (!Array.isArray(cart) || cart.length === 0) return;
   const data = getAnalytics();
@@ -574,6 +725,17 @@ export function trackOrderCompleted({
   const summary = summarizeCart(cart);
   const now = Date.now();
   const orderTotal = Number(grandTotal) || summary.total;
+
+  // A double click must not become a second order.
+  const signature = { total: Math.round(orderTotal * 100) / 100, items: summary.itemsCount };
+  if (
+    now - lastOrderSignature.ts < 60000 &&
+    lastOrderSignature.total === signature.total &&
+    lastOrderSignature.items === signature.items
+  ) {
+    return;
+  }
+  lastOrderSignature = { ts: now, ...signature };
 
   const isDelivery = orderMode !== 'pickup';
   const locationArea = isDelivery ? extractLocationArea(deliveryLocation) : '';
@@ -637,8 +799,13 @@ export function trackOrderCompleted({
     locationAddress,
     locationMapsUrl,
   };
-  data.completedOrders = [orderRecord, ...data.completedOrders].slice(0, 30);
+  data.completedOrders = [orderRecord, ...data.completedOrders].slice(0, MAX_ORDER_LOG);
+  data.ordersCount = (data.ordersCount || 0) + 1;
+  data.totalRevenue = Math.round(((data.totalRevenue || 0) + orderTotal) * 100) / 100;
+  syncAbandonedTotals(data);
+  data.activeSessionCart = null;
   saveAnalytics(data);
+  clearCartContact();
 
   sendServerEvent('order_completed', {
     sessionId,
@@ -653,5 +820,9 @@ export function trackOrderCompleted({
     locationMapsUrl,
     locationLat,
     locationLng,
+    customerName,
+    customerPhone,
   });
+  // New session id, so the finished cart cannot come back as an abandoned one.
+  rotateSessionId();
 }

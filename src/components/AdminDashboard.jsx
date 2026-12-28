@@ -31,6 +31,7 @@ import {
   Users,
   Download,
   Phone,
+  MessageCircle,
 } from 'lucide-react';
 import { CATEGORIES } from '../data/menuData';
 import {
@@ -55,6 +56,7 @@ import {
   exportCustomersJson,
 } from '../data/customers';
 import MeemLogo from './MeemLogo';
+import WhatsAppPanel from './WhatsAppPanel';
 
 function encodeCanvasWithBudget(canvas, maxChars = 48000) {
   const probe = canvas.toDataURL('image/webp', 0.82);
@@ -109,6 +111,8 @@ export default function AdminDashboard({
   theme,
   appearance,
   deliverySettings,
+  whatsapp,
+  onSaveWhatsApp,
   adminPassword,
   onSaveItems,
   onSaveBranches,
@@ -143,6 +147,7 @@ export default function AdminDashboard({
   const [savingItem, setSavingItem] = useState(false);
   const [editingBranch, setEditingBranch] = useState(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+  const [editingCustomerStats, setEditingCustomerStats] = useState(null);
 
   const [newPass, setNewPass] = useState('');
   const [confirmPass, setConfirmPass] = useState('');
@@ -180,6 +185,9 @@ export default function AdminDashboard({
     if (unlocked && tab === 'analytics') {
       loadAnalyticsFromServer();
     } else if (unlocked && tab === 'customers') {
+      loadCustomersFromServer();
+    } else if (unlocked && tab === 'whatsapp') {
+      loadAnalyticsFromServer();
       loadCustomersFromServer();
     }
   }, [unlocked, tab]);
@@ -447,6 +455,7 @@ export default function AdminDashboard({
             { id: 'print-menu', icon: Printer, label: isAr ? 'المنيو الورقي (A4)' : 'Print Menu (A4)' },
             { id: 'customers', icon: Users, label: isAr ? 'العملاء' : 'Customers' },
             { id: 'analytics', icon: BarChart3, label: isAr ? 'التحليلات' : 'Analytics' },
+            { id: 'whatsapp', icon: MessageCircle, label: isAr ? 'الواتساب' : 'WhatsApp' },
           ].map((t) => {
             const Icon = t.icon;
             const active = tab === t.id;
@@ -473,6 +482,19 @@ export default function AdminDashboard({
       </header>
 
       <main className="max-w-4xl mx-auto px-4 py-6 space-y-6">
+        {/* ================= WHATSAPP TAB ================= */}
+        {tab === 'whatsapp' && (
+          <WhatsAppPanel
+            isAr={isAr}
+            settings={whatsapp}
+            onSave={onSaveWhatsApp}
+            abandonedCarts={analyticsData.abandonedCarts || []}
+            customers={customersList}
+            onRefreshCarts={loadAnalyticsFromServer}
+            onRefreshCustomers={loadCustomersFromServer}
+          />
+        )}
+
         {/* ================= PRODUCTS TAB ================= */}
         {tab === 'products' && (
           <div className="space-y-4">
@@ -1569,17 +1591,33 @@ export default function AdminDashboard({
                               </div>
                             )}
                           </div>
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              await deleteCustomer(c.id);
-                              setCustomersList((prev) => prev.filter((x) => x.id !== c.id));
-                            }}
-                            className="p-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-600"
-                            title={isAr ? 'حذف' : 'Delete'}
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEditingCustomerStats(
+                                  editingCustomerStats?.id === c.id
+                                    ? null
+                                    : { id: c.id, ordersCount: c.ordersCount || 0, totalSpent: c.totalSpent || 0 }
+                                )
+                              }
+                              className="p-1.5 rounded-lg bg-meem-50 hover:bg-meem-100 text-meem-700"
+                              title={isAr ? 'تعديل الطلبات والمبيعات' : 'Edit orders and sales'}
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await deleteCustomer(c.id);
+                                setCustomersList((prev) => prev.filter((x) => x.id !== c.id));
+                              }}
+                              className="p-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-600"
+                              title={isAr ? 'حذف' : 'Delete'}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
                         </div>
 
                         <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
@@ -1600,6 +1638,79 @@ export default function AdminDashboard({
                         {c.address && (
                           <p className="text-[11px] text-meem-500 truncate">{c.address}</p>
                         )}
+
+                        {editingCustomerStats?.id === c.id && (
+                          <div className="mt-1 p-2.5 rounded-xl bg-meem-50 border border-meem-200 space-y-2">
+                            <div className="grid grid-cols-2 gap-2">
+                              <label className="text-[11px] font-bold text-meem-600 block">
+                                {isAr ? 'عدد الطلبات' : 'Orders'}
+                                <input
+                                  type="number"
+                                  min="0"
+                                  dir="ltr"
+                                  value={editingCustomerStats.ordersCount}
+                                  onChange={(e) =>
+                                    setEditingCustomerStats({
+                                      ...editingCustomerStats,
+                                      ordersCount: e.target.value,
+                                    })
+                                  }
+                                  className="mt-1 w-full px-2 py-1.5 rounded-lg bg-white border border-meem-200 text-xs font-bold"
+                                />
+                              </label>
+                              <label className="text-[11px] font-bold text-meem-600 block">
+                                {isAr ? 'إجمالي المبيعات' : 'Total spent'}
+                                <input
+                                  type="number"
+                                  min="0"
+                                  step="0.5"
+                                  dir="ltr"
+                                  value={editingCustomerStats.totalSpent}
+                                  onChange={(e) =>
+                                    setEditingCustomerStats({
+                                      ...editingCustomerStats,
+                                      totalSpent: e.target.value,
+                                    })
+                                  }
+                                  className="mt-1 w-full px-2 py-1.5 rounded-lg bg-white border border-meem-200 text-xs font-bold"
+                                />
+                              </label>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                disabled={customersLoading}
+                                onClick={async () => {
+                                  setCustomersLoading(true);
+                                  await upsertCustomer({
+                                    name: c.name,
+                                    phone: c.phone,
+                                    area: c.area,
+                                    address: c.address,
+                                    mapsUrl: c.mapsUrl,
+                                    ordersCount: Number(editingCustomerStats.ordersCount) || 0,
+                                    totalSpent: Number(editingCustomerStats.totalSpent) || 0,
+                                    incrementOrder: false,
+                                  });
+                                  setEditingCustomerStats(null);
+                                  await loadCustomersFromServer();
+                                  setCustomersLoading(false);
+                                  setCustomerMsg(isAr ? 'تم تصحيح بيانات العميل ✓' : 'Customer updated ✓');
+                                }}
+                                className="px-3 py-1.5 rounded-lg bg-meem-950 text-gold-400 text-[11px] font-black disabled:opacity-50"
+                              >
+                                {isAr ? 'حفظ' : 'Save'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingCustomerStats(null)}
+                                className="px-3 py-1.5 rounded-lg bg-meem-200 text-meem-800 text-[11px] font-black"
+                              >
+                                {isAr ? 'إلغاء' : 'Cancel'}
+                              </button>
+                            </div>
+                          </div>
+                        )}
                       </div>
                     );
                   })}
@@ -1613,37 +1724,60 @@ export default function AdminDashboard({
         {tab === 'analytics' && (() => {
           const completed = analyticsData.completedOrders || [];
           const abandoned = analyticsData.abandonedCarts || [];
-          const totalRevenue = completed.reduce((s, o) => s + (Number(o.total) || 0), 0);
-          const avgOrder = completed.length > 0 ? Math.round(totalRevenue / completed.length) : 0;
-          const abandonedValue = abandoned.reduce((s, c) => s + (Number(c.total) || 0), 0);
+          // KPIs come from the full counters, not from the capped display log.
+          const ordersCount =
+            typeof analyticsData.ordersCount === 'number'
+              ? analyticsData.ordersCount
+              : completed.length;
+          const totalRevenue =
+            typeof analyticsData.totalRevenue === 'number'
+              ? Math.round(analyticsData.totalRevenue * 100) / 100
+              : completed.reduce((s, o) => s + (Number(o.total) || 0), 0);
+          const avgOrder = ordersCount > 0 ? Math.round(totalRevenue / ordersCount) : 0;
+          const abandonedCount =
+            typeof analyticsData.abandonedCount === 'number'
+              ? analyticsData.abandonedCount
+              : abandoned.length;
+          const abandonedValue =
+            typeof analyticsData.abandonedValue === 'number'
+              ? Math.round(analyticsData.abandonedValue * 100) / 100
+              : abandoned.reduce((s, c) => s + (Number(c.total) || 0), 0);
           const conversionRate =
             analyticsData.totalVisits > 0
-              ? ((completed.length / analyticsData.totalVisits) * 100).toFixed(1)
+              ? ((ordersCount / analyticsData.totalVisits) * 100).toFixed(1)
               : '0.0';
 
+          const funnelBase = Math.max(1, analyticsData.funnel?.visits || analyticsData.totalVisits || 0);
           const funnelSteps = [
             {
               label: isAr ? 'زيارات الموقع' : 'Site Visits',
-              value: analyticsData.totalVisits || 0,
+              value: analyticsData.funnel?.visits ?? (analyticsData.totalVisits || 0),
+              sub: '',
               color: 'bg-meem-950',
             },
             {
-              label: isAr ? 'فتح المنيو' : 'Menu Opens',
-              value: analyticsData.menuOpens || 0,
+              label: isAr ? 'زوار فتحوا المنيو' : 'Visitors Opened Menu',
+              value: analyticsData.funnel?.menuOpens ?? (analyticsData.menuOpens || 0),
+              sub: isAr
+                ? `إجمالي الفتح: ${analyticsData.menuOpens || 0}`
+                : `Total opens: ${analyticsData.menuOpens || 0}`,
               color: 'bg-gold-500',
             },
             {
-              label: isAr ? 'إضافات للسلة' : 'Add to Cart',
-              value: analyticsData.totalAddToCart || 0,
+              label: isAr ? 'زوار أضافوا للسلة' : 'Visitors Added to Cart',
+              value: analyticsData.funnel?.addedToCart ?? 0,
+              sub: isAr
+                ? `إجمالي القطع المضافة: ${analyticsData.totalAddToCart || 0}`
+                : `Total items added: ${analyticsData.totalAddToCart || 0}`,
               color: 'bg-amber-500',
             },
             {
               label: isAr ? 'إتمام الطلب' : 'Completed Orders',
-              value: completed.length,
+              value: analyticsData.funnel?.completedOrders ?? ordersCount,
+              sub: '',
               color: 'bg-emerald-600',
             },
           ];
-          const maxFunnel = Math.max(1, ...funnelSteps.map((s) => s.value));
 
           const topProducts = Object.values(analyticsData.productStats || {})
             .sort(
@@ -1652,17 +1786,15 @@ export default function AdminDashboard({
             )
             .slice(0, 6);
 
-          const topLocations = Object.values(analyticsData.locationStats || {})
-            .sort(
-              (a, b) =>
-                (b.count || 0) - (a.count || 0) || (b.totalSales || 0) - (a.totalSales || 0)
-            )
-            .slice(0, 10);
-          const totalLocatedOrders = topLocations.reduce(
+          const allLocations = Object.values(analyticsData.locationStats || {}).sort(
+            (a, b) =>
+              (b.count || 0) - (a.count || 0) || (b.totalSales || 0) - (a.totalSales || 0)
+          );
+          const totalLocatedOrders = allLocations.reduce(
             (sum, loc) => sum + (loc.count || 0),
             0
           );
-          const maxLocCount = topLocations[0]?.count || 1;
+          const topLocations = allLocations.slice(0, 10);
 
           const totalModes =
             (analyticsData.orderModes?.delivery || 0) + (analyticsData.orderModes?.pickup || 0);
@@ -1752,7 +1884,7 @@ export default function AdminDashboard({
                   <span className="text-[11px] font-bold text-meem-500">
                     {isAr ? 'الطلبات المكتملة' : 'Completed Orders'}
                   </span>
-                  <div className="text-2xl font-black text-emerald-700">{completed.length}</div>
+                  <div className="text-2xl font-black text-emerald-700">{ordersCount}</div>
                   <span className="text-[10px] font-bold text-emerald-600">
                     {isAr ? `نسبة التحويل: ${conversionRate}%` : `Conversion: ${conversionRate}%`}
                   </span>
@@ -1762,7 +1894,7 @@ export default function AdminDashboard({
                   <span className="text-[11px] font-bold text-meem-500">
                     {isAr ? 'السلات المتروكة' : 'Abandoned Carts'}
                   </span>
-                  <div className="text-2xl font-black text-amber-600">{abandoned.length}</div>
+                  <div className="text-2xl font-black text-amber-600">{abandonedCount}</div>
                   <span className="text-[10px] font-bold text-amber-700">
                     {isAr ? `بقيمة: ${abandonedValue} ﷼` : `Value: ${abandonedValue} SAR`}
                   </span>
@@ -1790,17 +1922,27 @@ export default function AdminDashboard({
                   </div>
                   <div className="space-y-2.5">
                     {funnelSteps.map((step) => {
-                      const pct = Math.round((step.value / maxFunnel) * 100);
+                      const pct = Math.min(100, Math.round((step.value / funnelBase) * 100));
                       return (
                         <div key={step.label} className="space-y-1">
-                          <div className="flex justify-between text-xs font-bold">
-                            <span>{step.label}</span>
-                            <span className="font-black">{step.value}</span>
+                          <div className="flex justify-between text-xs font-bold gap-2">
+                            <span className="truncate">
+                              {step.label}
+                              {step.sub ? (
+                                <span className="text-[10px] text-meem-400 font-bold ms-1.5">
+                                  ({step.sub})
+                                </span>
+                              ) : null}
+                            </span>
+                            <span className="font-black whitespace-nowrap">
+                              {step.value}{' '}
+                              <span className="text-[10px] text-meem-500 font-bold">({pct}%)</span>
+                            </span>
                           </div>
                           <div className="w-full h-2.5 rounded-full bg-meem-100 overflow-hidden">
                             <div
                               className={`h-full rounded-full ${step.color}`}
-                              style={{ width: `${Math.max(pct, step.value > 0 ? 6 : 0)}%` }}
+                              style={{ width: `${step.value > 0 ? Math.max(pct, 3) : 0}%` }}
                             />
                           </div>
                         </div>
@@ -1943,10 +2085,8 @@ export default function AdminDashboard({
                         totalLocatedOrders > 0
                           ? Math.round(((loc.count || 0) / totalLocatedOrders) * 100)
                           : 0;
-                      const barPct = Math.max(
-                        8,
-                        Math.round(((loc.count || 0) / maxLocCount) * 100)
-                      );
+                      // True share of all located delivery orders (not forced to 100% for #1)
+                      const barPct = loc.count > 0 ? Math.max(pct, 2) : 0;
                       return (
                         <div
                           key={loc.area}
