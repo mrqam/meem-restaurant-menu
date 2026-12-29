@@ -174,20 +174,20 @@ export default function AdminDashboard({
     setCustomersLoading(false);
   };
 
-  const loadAnalyticsFromServer = async () => {
+  const loadAnalyticsFromServer = async (forceFull = false) => {
     setAnalyticsLoading(true);
-    const fresh = await fetchServerAnalytics();
+    const fresh = await fetchServerAnalytics({ forceFull });
     setAnalyticsData(fresh);
     setAnalyticsLoading(false);
   };
 
   useEffect(() => {
     if (unlocked && tab === 'analytics') {
-      loadAnalyticsFromServer();
+      loadAnalyticsFromServer(false);
     } else if (unlocked && tab === 'customers') {
       loadCustomersFromServer();
     } else if (unlocked && tab === 'whatsapp') {
-      loadAnalyticsFromServer();
+      loadAnalyticsFromServer(false);
       loadCustomersFromServer();
     }
   }, [unlocked, tab]);
@@ -1836,7 +1836,7 @@ export default function AdminDashboard({
                   <button
                     type="button"
                     disabled={analyticsLoading}
-                    onClick={loadAnalyticsFromServer}
+                    onClick={() => loadAnalyticsFromServer(true)}
                     className="px-3.5 py-2 rounded-xl bg-white border border-meem-200 hover:border-meem-400 text-xs font-black flex items-center gap-1.5 disabled:opacity-50"
                   >
                     <RotateCcw className={`w-3.5 h-3.5 ${analyticsLoading ? 'animate-spin' : ''}`} />
@@ -1865,6 +1865,22 @@ export default function AdminDashboard({
                   </button>
                 </div>
               </div>
+
+              {/* Sync Warning */}
+              {analyticsData.syncError && (
+                <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs font-bold flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 flex-shrink-0" />
+                  <span>
+                    {analyticsData.syncError === 'rate_limited'
+                      ? isAr
+                        ? 'تم الوصول لحد التحديث المؤقت — الأرقام المعروضة هي آخر إحصائيات محفوظة. أعد المحاولة بعد دقائق.'
+                        : 'Temporary refresh limit reached — showing last saved analytics.'
+                      : isAr
+                      ? 'تعذر تحديث الإحصائيات حالياً — الأرقام المعروضة هي آخر بيانات محفوظة.'
+                      : 'Could not refresh analytics right now — showing last saved data.'}
+                  </span>
+                </div>
+              )}
 
               {/* 4 KPI Cards */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">

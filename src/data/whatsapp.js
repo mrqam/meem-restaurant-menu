@@ -1,17 +1,16 @@
-// WhatsApp helpers for MEEM restaurant: abandoned-cart recovery, promo offers,
-// and reminders for long-absent customers.
-// Sending modes:
-//   manual -> opens pre-filled wa.me links (default: free, zero server, zero ban risk)
-//   cloud  -> sends via here.now Proxy Route (/api/whatsapp/send) -> Meta WhatsApp Cloud API
+// WhatsApp helpers for MEEM restaurant.
+// Supports the 24/7 QR-code Baileys gateway (Oracle Cloud / PC) and direct wa.me links.
 const LOG_KEY = 'meem_whatsapp_log_v1';
 const CAMPAIGNS_KEY = 'meem_whatsapp_campaigns_v1';
 const MAX_LOG = 600;
 
-export const CLOUD_PROXY_PATH = '/api/whatsapp/send';
+export const DEFAULT_GATEWAY_URL = '';
 
 export const DEFAULT_WHATSAPP_SETTINGS = {
   enabled: true,
-  mode: 'manual', // 'manual' | 'cloud'
+  mode: 'gateway', // 'gateway' | 'manual'
+  gatewayUrl: '',
+  gatewayToken: '',
   recoveryEnabled: true,
   recoveryDelayMinutes: 20,
   recoveryCooldownHours: 24,
@@ -20,15 +19,9 @@ export const DEFAULT_WHATSAPP_SETTINGS = {
   discountPercent: 10,
   discountCode: '',
   discountText: '',
-  cloudTemplateLang: 'ar',
-  cloudTemplates: {
-    recovery: 'meem_abandoned_cart',
-    offer: 'meem_promo_offer',
-    winback: 'meem_winback_reminder',
-  },
   templates: {
     recovery:
-      'أهلاً {{name}} 👋\nلاحظنا أنك تركت سلتك في مطعم ميم بدون إتمام الطلب.\n🛒 {{items}}\n💰 الإجمالي: {{total}} ﷼\n{{offer}}\nطلبك محفوظ، ونقدر نجهزه لك الآن.\nاطلب الآن: {{menuUrl}}',
+      'أهلاً {{name}} 👋\nلاحظنا أنك تركت سلتك في مطعم ميم بدون إتمام الطلب.\n🛒 {{items}}\n💰 الإجمالي: {{total}} ﷼\n{{offer}}\nاطلب الآن: {{menuUrl}}',
     offer:
       'أهلاً {{name}} 👋\nعرض جديد في مطعم ميم 🟡\n{{offer}}\nاطلب الآن: {{menuUrl}}',
     winback:
@@ -39,6 +32,8 @@ export const DEFAULT_WHATSAPP_SETTINGS = {
 const SETTING_KEYS = [
   'enabled',
   'mode',
+  'gatewayUrl',
+  'gatewayToken',
   'recoveryEnabled',
   'recoveryDelayMinutes',
   'recoveryCooldownHours',
@@ -47,7 +42,6 @@ const SETTING_KEYS = [
   'discountPercent',
   'discountCode',
   'discountText',
-  'cloudTemplateLang',
 ];
 
 export function mergeWhatsAppSettings(settings) {
@@ -56,13 +50,7 @@ export function mergeWhatsAppSettings(settings) {
   for (const key of SETTING_KEYS) {
     if (s[key] !== undefined && s[key] !== null) out[key] = s[key];
   }
-  // Map legacy 'gateway' mode safely to 'manual' until Meta Cloud API is explicitly chosen
-  out.mode = s.mode === 'cloud' ? 'cloud' : 'manual';
-  out.cloudTemplates = {
-    recovery: String(s.cloudTemplates?.recovery || DEFAULT_WHATSAPP_SETTINGS.cloudTemplates.recovery).trim(),
-    offer: String(s.cloudTemplates?.offer || DEFAULT_WHATSAPP_SETTINGS.cloudTemplates.offer).trim(),
-    winback: String(s.cloudTemplates?.winback || DEFAULT_WHATSAPP_SETTINGS.cloudTemplates.winback).trim(),
-  };
+  out.mode = s.mode === 'manual' ? 'manual' : 'gateway';
   out.templates = {
     recovery: String(s.templates?.recovery || DEFAULT_WHATSAPP_SETTINGS.templates.recovery),
     offer: String(s.templates?.offer || DEFAULT_WHATSAPP_SETTINGS.templates.offer),
@@ -116,34 +104,16 @@ export function getDefaultVars(settings, extra = {}) {
   };
 }
 
-function cleanTemplateParam(val) {
-  return (
-    String(val ?? '')
-      .replace(/[\r\n\t]+/g, ' ')
-      .replace(/\s{4,}/g, '   ')
-      .trim() || '-'
-  );
+function gatewayBase(url) {
+  return String(url || '').trim().replace(/\/+$/, '');
 }
 
-export function buildMetaTemplatePayload({ to, templateName, lang = 'ar', bodyParams = [] }) {
-  const parameters = bodyParams.map((val) => ({
-    type: 'text',
-    text: cleanTemplateParam(val),
-  }));
-  return {
-    messaging_product: 'whatsapp',
-    recipient_type: 'individual',
-    to,
-    type: 'template',
-    template: {
-      name: String(templateName || '').trim(),
-      language: { code: String(lang || 'ar').trim() },
-      components: parameters.length ? [{ type: 'body', parameters }] : [],
-    },
-  };
+function gatewayAuth(token) {
+  const t = String(token || '').trim();
+  return t ? { 'x-gateway-token': t } : {};
 }
 
-async function fetchWithTimeout(url, options = {}, timeoutMs = 15000) {
+async function fetchWithTimeout(url, options = {}, timeoutMs = 8000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -153,112 +123,121 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 15000) {
   }
 }
 
+export async function fetchGatewayStatus(gatewayUrl, gatewayToken) {
+  const base = gatewayBase(gatewayUrl);
+  if (!base) return { online: false, connected: false, missingUrl: true };
+  try {
+    const res = await fetchWithTimeout(
+      `${base}/status`,
+      { headers: gatewayAuth(gatewayToken), cache: 'no-store' },
+      7000
+    );
+    if (res.status === 401 || res.status === 403) {
+      return { online: true, connected: false, authError: true };
+    }
+    if (!res.ok) return { online: false, connected: false };
+    const data = await res.json().catch(() => ({}));
+    return {
+      online: true,
+      connected: Boolean(data?.connected),
+      qr: data?.qr || '',
+      me: data?.me || '',
+      recent: Array.isArray(data?.recent) ? data.recent : [],
+      scheduler: data?.scheduler || null,
+    };
+  } catch {
+    return { online: false, connected: false };
+  }
+}
+
+export async function logoutGateway(gatewayUrl, gatewayToken) {
+  const base = gatewayBase(gatewayUrl);
+  if (!base) return false;
+  try {
+    const res = await fetchWithTimeout(
+      `${base}/logout`,
+      { method: 'POST', headers: gatewayAuth(gatewayToken) },
+      10000
+    );
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
 export function describeSendError(error) {
   const code = String(error || '');
   switch (code) {
     case 'invalid_phone':
-      return 'رقم الجوال غير صالح';
+      return 'رقم الجوال غير صحيح';
     case 'whatsapp_disabled':
-      return 'إرسال الواتساب موقوف من الإعدادات';
+      return 'الإرسال موقوف من الإعدادات';
     case 'empty_message':
-      return 'نص الرسالة فارغ';
-    case 'proxy_disabled':
-    case 'HTTP 403':
-      return 'يرجى تفعيل مسار /api/whatsapp/send من لوحة تحكم here.now';
-    case 'proxy_missing':
-    case 'HTTP 404':
-      return 'ملف .herenow/proxy.json غير مرفوع أو غير مهيأ بعد — استخدم الوضع اليدوي حالياً';
-    case 'rate_limited':
-    case 'HTTP 429':
-      return 'تم تجاوز حد الإرسال المؤقت — انتظر دقيقة وحاول مجدداً';
-    case '131047':
-      return 'العميل خارج نافذة 24 ساعة — يجب استخدام قالب Meta معتمد';
-    case '132000':
-    case '132001':
-      return 'اسم القالب غير معتمد أو عدد المتغيرات غير مطابق في Meta';
-    case '190':
-      return 'انتهت صلاحية WHATSAPP_TOKEN في هنا-الآن';
+      return 'اكتب نص الرسالة أولاً';
+    case 'not_connected':
+      return 'امسح رمز QR من تبويب «الربط» أولاً';
+    case 'gateway_offline':
+      return 'غير متصل بالواتساب حالياً';
     case 'too_many_failures':
-      return 'توقف الإرسال بعد 3 أخطاء متتالية';
+      return 'توقف الإرسال بعد عدة محاولات فاشلة';
     case 'timeout':
-      return 'انتهت مهلة الاتصال بـ Meta Cloud API';
-    case 'network_error':
-      return 'تعذر الاتصال بمسار الإرسال على here.now';
+      return 'انتهت مهلة الاتصال';
     default:
-      return String(error || 'فشل الإرسال');
+      return String(error || 'تعذر الإرسال');
   }
 }
 
-export async function sendWhatsAppMessage({
-  settings,
-  phone,
-  message,
-  templateName = '',
-  bodyParams = [],
-}) {
+export async function sendWhatsAppMessage({ settings, phone, message }) {
   const s = mergeWhatsAppSettings(settings);
   const normalized = normalizeWhatsAppPhone(phone);
   const link = buildWhatsAppLink(normalized, message);
   if (!normalized) return { ok: false, error: 'invalid_phone', link: '' };
   if (!s.enabled) return { ok: false, error: 'whatsapp_disabled', link };
-  if (!String(message || '').trim() && !templateName) {
-    return { ok: false, error: 'empty_message', link };
-  }
+  if (!String(message || '').trim()) return { ok: false, error: 'empty_message', link };
 
-  // Default manual mode: always returns a pre-filled wa.me link
-  if (s.mode !== 'cloud') {
+  const base = gatewayBase(s.gatewayUrl);
+  if (s.mode === 'manual' || !base) {
     return { ok: true, manual: true, phone: normalized, link };
   }
 
-  const payload = templateName
-    ? buildMetaTemplatePayload({
-        to: normalized,
-        templateName,
-        lang: s.cloudTemplateLang || 'ar',
-        bodyParams,
-      })
-    : {
-        messaging_product: 'whatsapp',
-        recipient_type: 'individual',
-        to: normalized,
-        type: 'text',
-        text: { body: String(message || '') },
-      };
-
   try {
     const res = await fetchWithTimeout(
-      CLOUD_PROXY_PATH,
+      `${base}/send`,
       {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        headers: { 'Content-Type': 'application/json', ...gatewayAuth(s.gatewayToken) },
+        body: JSON.stringify({ to: normalized, message }),
       },
-      20000
+      25000
     );
     const data = await res.json().catch(() => ({}));
-    if (res.status === 403) return { ok: false, error: 'proxy_disabled', link };
-    if (res.status === 404) return { ok: false, error: 'proxy_missing', link };
-    if (res.status === 429) return { ok: false, error: 'rate_limited', link };
-
-    if (!res.ok || data?.error) {
-      const metaCode = data?.error?.code;
+    if (!res.ok || data?.ok === false) {
       return {
         ok: false,
-        error: String(metaCode || `HTTP ${res.status}`),
-        detail: String(data?.error?.message || ''),
+        error: String(data?.error || `HTTP ${res.status}`),
         link,
       };
     }
-
-    const msgId = Array.isArray(data?.messages) ? String(data.messages[0]?.id || '') : '';
-    return { ok: true, id: msgId, phone: normalized, link };
+    return { ok: true, id: String(data?.id || ''), phone: normalized, link };
   } catch (err) {
     return {
       ok: false,
-      error: err?.name === 'AbortError' ? 'timeout' : 'network_error',
+      error: err?.name === 'AbortError' ? 'timeout' : 'gateway_offline',
       link,
     };
   }
+}
+
+export function mergeSendLog(localEntries = [], gatewayEntries = []) {
+  const seen = new Set();
+  const out = [];
+  for (const entry of [...(gatewayEntries || []), ...(localEntries || [])]) {
+    const key = String(entry?.id || `${entry?.ts}-${entry?.phone}-${entry?.status}`);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(entry);
+  }
+  return out.sort((a, b) => (Number(b.ts) || 0) - (Number(a.ts) || 0));
 }
 
 export function readSendLog() {
@@ -349,18 +328,7 @@ export function buildRecoveryMessage(cart, settings) {
 export async function sendRecoveryMessage({ cart, settings }) {
   const s = mergeWhatsAppSettings(settings);
   const message = buildRecoveryMessage(cart, s);
-  const result = await sendWhatsAppMessage({
-    settings: s,
-    phone: cart.customerPhone,
-    message,
-    templateName: s.cloudTemplates.recovery,
-    bodyParams: [
-      cart?.customerName || 'عميلنا',
-      cart?.itemsSummary || '-',
-      String(Math.round(Number(cart?.total) || 0)),
-      buildDiscountLine(s) || 'طلبك محفوظ وجاهز',
-    ],
-  });
+  const result = await sendWhatsAppMessage({ settings: s, phone: cart.customerPhone, message });
   logSend({
     kind: 'recovery',
     phone: normalizeWhatsAppPhone(cart.customerPhone),
@@ -417,8 +385,7 @@ export function buildCampaignMessage({
   );
 }
 
-// Auto-send campaign loop for Meta Cloud API mode only
-export async function sendCloudCampaign({
+export async function sendGatewayCampaign({
   customers = [],
   template,
   settings,
@@ -426,88 +393,66 @@ export async function sendCloudCampaign({
   offer = '',
   inactiveDays = 30,
   onProgress,
-  delayMs = 1200,
+  delayMs = 2600,
 }) {
   const s = mergeWhatsAppSettings(settings);
-  const results = { sent: 0, failed: 0, stopped: false, error: '', messages: [] };
-  const origin = typeof window !== 'undefined' ? window.location.origin : '';
-  const isWinback = segment === 'inactive';
-  const tplName = isWinback ? s.cloudTemplates.winback : s.cloudTemplates.offer;
-
-  let failuresInRow = 0;
-  for (let i = 0; i < customers.length; i += 1) {
-    const customer = customers[i];
-    const days = customer?.lastOrderMs
-      ? Math.max(1, Math.round((Date.now() - Number(customer.lastOrderMs)) / (24 * 3600 * 1000)))
-      : inactiveDays;
-    const message = buildCampaignMessage({
-      template,
-      customer,
-      settings: s,
-      offer,
-      inactiveDays,
-      segment,
-    });
-    const bodyParams = isWinback
-      ? [
-          customer?.name || 'عميلنا',
-          String(days),
-          offer || buildDiscountLine(s) || 'نتشرف بخدمتك اليوم',
-          origin,
-        ]
-      : [
-          customer?.name || 'عميلنا',
-          offer || buildDiscountLine(s) || 'تصفح عروضنا الجديدة',
-          origin,
-        ];
-
-    // eslint-disable-next-line no-await-in-loop
-    const result = await sendWhatsAppMessage({
-      settings: s,
-      phone: customer.phone,
-      message,
-      templateName: tplName,
-      bodyParams,
-    });
-
-    if (result.ok) {
-      failuresInRow = 0;
-      results.sent += 1;
-    } else {
-      failuresInRow += 1;
-      results.failed += 1;
-    }
-
-    logSend({
-      kind: 'campaign',
-      phone: normalizeWhatsAppPhone(customer.phone),
+  const base = gatewayBase(s.gatewayUrl);
+  const items = customers
+    .map((customer) => ({
+      to: normalizeWhatsAppPhone(customer.phone),
       name: customer.name || '',
-      message,
-      status: result.ok ? 'sent' : 'failed',
-      error: result.ok ? '' : result.error || '',
-    });
-    results.messages.push({ customer, ok: result.ok, error: result.error || '' });
-    if (onProgress) onProgress(i + 1, customers.length);
+      message: buildCampaignMessage({ template, customer, settings: s, offer, inactiveDays, segment }),
+    }))
+    .filter((i) => i.to && i.message.trim());
 
-    if (
-      !result.ok &&
-      ['proxy_disabled', 'proxy_missing', '190', '132000', '132001'].includes(result.error)
-    ) {
-      results.stopped = true;
-      results.error = result.error;
-      break;
+  if (items.length === 0) return { sent: 0, failed: 0, stopped: true, error: 'empty_message' };
+  if (!base) return { sent: 0, failed: 0, stopped: true, error: 'gateway_offline' };
+
+  try {
+    const res = await fetchWithTimeout(
+      `${base}/campaign`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...gatewayAuth(s.gatewayToken) },
+        body: JSON.stringify({ items, gapMs: delayMs }),
+      },
+      15000
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.id) {
+      return { sent: 0, failed: 0, stopped: true, error: String(data?.error || `HTTP ${res.status}`) };
     }
-    if (failuresInRow >= 3) {
-      results.stopped = true;
-      results.error = 'too_many_failures';
-      break;
-    }
-    if (i < customers.length - 1) {
+    const jobId = String(data.id);
+    const started = Date.now();
+    for (;;) {
       // eslint-disable-next-line no-await-in-loop
-      await new Promise((resolve) => setTimeout(resolve, delayMs));
+      await new Promise((r) => setTimeout(r, 2500));
+      // eslint-disable-next-line no-await-in-loop
+      const poll = await fetchWithTimeout(
+        `${base}/campaign/${encodeURIComponent(jobId)}`,
+        { headers: gatewayAuth(s.gatewayToken) },
+        8000
+      ).catch(() => null);
+      const pdata = poll ? await poll.json().catch(() => ({})) : {};
+      const job = pdata?.job;
+      if (job) {
+        if (onProgress) onProgress(Number(job.done) || 0, Number(job.total) || items.length);
+        if (job.finished) {
+          return {
+            sent: Number(job.sent) || 0,
+            failed: Number(job.failed) || 0,
+            stopped: Boolean(job.stopped),
+            error: job.error || '',
+          };
+        }
+      }
+      if (Date.now() - started > 30 * 60 * 1000) {
+        return { sent: 0, failed: 0, stopped: true, error: 'timeout' };
+      }
     }
+  } catch {
+    return { sent: 0, failed: 0, stopped: true, error: 'gateway_offline' };
   }
-  return results;
 }
 
 export function readCampaigns() {

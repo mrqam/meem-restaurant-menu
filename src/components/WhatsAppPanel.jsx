@@ -1,21 +1,20 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   MessageCircle,
   Send,
   Megaphone,
   RefreshCw,
   CheckCircle2,
-  AlertTriangle,
   ExternalLink,
   Users,
   Clock,
   Trash2,
   Save,
-  Settings2,
-  Cloud,
-  Smartphone,
+  QrCode,
+  Unplug,
   SkipForward,
   Check,
+  Settings2,
 } from 'lucide-react';
 import {
   mergeWhatsAppSettings,
@@ -24,12 +23,14 @@ import {
   buildWhatsAppLink,
   buildCampaignMessage,
   sendRecoveryMessage,
-  sendCloudCampaign,
-  sendWhatsAppMessage,
+  sendGatewayCampaign,
   segmentCustomers,
   readSendLog,
+  mergeSendLog,
   logSend,
   normalizeWhatsAppPhone,
+  fetchGatewayStatus,
+  logoutGateway,
   describeSendError,
   readCampaigns,
   saveCampaign,
@@ -68,14 +69,16 @@ export default function WhatsAppPanel({
   const saved = useMemo(() => mergeWhatsAppSettings(settings), [settings]);
   const [form, setForm] = useState(saved);
   const [templates, setTemplates] = useState(saved.templates);
-  const [cloudTemplates, setCloudTemplates] = useState(saved.cloudTemplates);
   const [saveMsg, setSaveMsg] = useState('');
-  const [log, setLog] = useState(() => readSendLog());
+  const [localLog, setLog] = useState(() => readSendLog());
+  const [status, setStatus] = useState({ online: false, connected: false });
+  const [statusLoading, setStatusLoading] = useState(false);
   const [busyCartId, setBusyCartId] = useState('');
   const [notice, setNotice] = useState('');
   const [panel, setPanel] = useState('recovery');
+  const [showConnFields, setShowConnFields] = useState(false);
+  const choseTab = useRef(false);
 
-  // Campaigns state
   const [campaignName, setCampaignName] = useState('');
   const [segment, setSegment] = useState('inactive');
   const [inactiveDays, setInactiveDays] = useState(30);
@@ -88,16 +91,11 @@ export default function WhatsAppPanel({
   const [sentQueueKeys, setSentQueueKeys] = useState(() => new Set());
   const [savedCampaigns, setSavedCampaigns] = useState(() => readCampaigns());
 
-  // Meta Cloud API test state
-  const [testPhone, setTestPhone] = useState('');
-  const [testTemplateKey, setTestTemplateKey] = useState('offer');
-  const [testBusy, setTestBusy] = useState(false);
-  const [testResult, setTestResult] = useState('');
+  const log = useMemo(() => mergeSendLog(localLog, status.recent), [localLog, status.recent]);
 
   useEffect(() => {
     setForm(saved);
     setTemplates(saved.templates);
-    setCloudTemplates(saved.cloudTemplates);
   }, [saved]);
 
   useEffect(() => {
@@ -105,20 +103,15 @@ export default function WhatsAppPanel({
   }, [segment]);
 
   const activeSettings = useMemo(
-    () => mergeWhatsAppSettings({ ...form, templates, cloudTemplates }),
-    [form, templates, cloudTemplates]
+    () => mergeWhatsAppSettings({ ...form, templates }),
+    [form, templates]
   );
 
-  const isCloud = activeSettings.mode === 'cloud';
+  const isAutoConnected = activeSettings.mode === 'gateway' && status.connected;
 
   const candidates = useMemo(
     () => getRecoveryCandidates(abandonedCarts, activeSettings, log),
     [abandonedCarts, activeSettings, log]
-  );
-
-  const allWithPhoneCarts = useMemo(
-    () => abandonedCarts.filter((c) => normalizeWhatsAppPhone(c.customerPhone)),
-    [abandonedCarts]
   );
 
   const recipients = useMemo(
@@ -135,13 +128,44 @@ export default function WhatsAppPanel({
   }, [customers]);
 
   const dirty = useMemo(
-    () =>
-      JSON.stringify({ ...form, templates, cloudTemplates }) !== JSON.stringify(saved),
-    [form, templates, cloudTemplates, saved]
+    () => JSON.stringify({ ...form, templates }) !== JSON.stringify(saved),
+    [form, templates, saved]
   );
 
+  const refreshStatus = async () => {
+    if (!String(form.gatewayUrl || '').trim()) {
+      setStatus({ online: false, connected: false, missingUrl: true });
+      return;
+    }
+    setStatusLoading(true);
+    const next = await fetchGatewayStatus(form.gatewayUrl, form.gatewayToken);
+    setStatus(next);
+    setStatusLoading(false);
+    if (!choseTab.current && next.connected) {
+      choseTab.current = true;
+      setPanel('recovery');
+    }
+  };
+
+  useEffect(() => {
+    if (!String(form.gatewayUrl || '').trim()) return undefined;
+    let active = true;
+    let timer = null;
+    const tick = async () => {
+      const next = await fetchGatewayStatus(form.gatewayUrl, form.gatewayToken);
+      if (!active) return;
+      setStatus(next);
+      timer = setTimeout(tick, next.connected ? 25000 : next.online ? 6000 : 20000);
+    };
+    tick();
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [form.gatewayUrl, form.gatewayToken]);
+
   const handleSave = () => {
-    onSave?.({ ...form, templates, cloudTemplates });
+    onSave?.({ ...form, templates });
     setSaveMsg(isAr ? 'تم الحفظ ✓' : 'Saved ✓');
     setTimeout(() => setSaveMsg(''), 2500);
   };
@@ -151,19 +175,25 @@ export default function WhatsAppPanel({
     setLog(readSendLog());
   };
 
+  const handleLogout = async () => {
+    setStatusLoading(true);
+    await logoutGateway(form.gatewayUrl, form.gatewayToken);
+    await refreshStatus();
+    setNotice(isAr ? 'تم فصل الرقم — امسح الرمز الجديد لإعادة الربط.' : 'Unlinked.');
+  };
+
   const handleSendRecovery = async (cart) => {
     setBusyCartId(cart.id);
     setNotice('');
     const message = buildRecoveryMessage(cart, activeSettings);
-
-    if (isCloud) {
+    if (isAutoConnected) {
       const result = await sendRecoveryMessage({ cart, settings: activeSettings });
       setNotice(
         result.ok
           ? isAr
-            ? `تم إرسال التذكير تلقائياً إلى ${cart.customerName || cart.customerPhone}`
-            : 'Reminder sent via Meta Cloud API'
-          : `${isAr ? 'فشل الإرسال' : 'Send failed'}: ${describeSendError(result.error)}`
+            ? `تم إرسال التذكير إلى ${cart.customerName || cart.customerPhone} ✓`
+            : 'Sent ✓'
+          : describeSendError(result.error)
       );
       setLog(readSendLog());
     } else {
@@ -177,11 +207,6 @@ export default function WhatsAppPanel({
         status: 'link',
         cartId: String(cart.id || ''),
       });
-      setNotice(
-        isAr
-          ? `تم فتح واتساب للعميل ${cart.customerName || cart.customerPhone} بالرسالة الجاهزة ✓`
-          : 'WhatsApp opened with pre-filled message ✓'
-      );
     }
     setBusyCartId('');
   };
@@ -197,7 +222,7 @@ export default function WhatsAppPanel({
     });
   };
 
-  const openManualForCustomer = (customer) => {
+  const sendToCustomer = (customer) => {
     const key = customer.customerKey || customer.id || customer.phone;
     const message = buildCampaignMessage({
       template: campaignTemplate,
@@ -221,28 +246,20 @@ export default function WhatsAppPanel({
       next.add(key);
       return next;
     });
-    setNotice(
-      isAr
-        ? `تم فتح واتساب للعميل ${customer.name || customer.phone} — اضغط إرسال في واتساب ثم انتقل للتالي ✓`
-        : `Opened WhatsApp for ${customer.name || customer.phone}`
-    );
   };
 
   const nextUnsentCustomer = useMemo(
     () =>
-      recipients.find((c) => {
-        const key = c.customerKey || c.id || c.phone;
-        return !sentQueueKeys.has(key);
-      }) || null,
+      recipients.find((c) => !sentQueueKeys.has(c.customerKey || c.id || c.phone)) || null,
     [recipients, sentQueueKeys]
   );
 
-  const handleStartCloudCampaign = async () => {
+  const handleStartAutoCampaign = async () => {
     if (recipients.length === 0) return;
     setCampaignBusy(true);
     setNotice('');
     setProgress({ done: 0, total: recipients.length });
-    const results = await sendCloudCampaign({
+    const res = await sendGatewayCampaign({
       customers: recipients,
       template: campaignTemplate,
       settings: activeSettings,
@@ -252,56 +269,18 @@ export default function WhatsAppPanel({
       onProgress: (done, total) => setProgress({ done, total }),
     });
     setCampaignBusy(false);
-    setLog(readSendLog());
-    let text = isAr
-      ? `انتهت الحملة — تم الإرسال: ${results.sent}، فشل: ${results.failed}`
-      : `Campaign finished — sent: ${results.sent}, failed: ${results.failed}`;
-    if (results.stopped) text += ` • ${describeSendError(results.error)}`;
-    setNotice(text);
-  };
-
-  const handleSendTestCloud = async () => {
-    const clean = normalizeWhatsAppPhone(testPhone);
-    if (!clean) {
-      setTestResult(isAr ? 'أدخل رقم جوال صحيحاً أولاً' : 'Enter a valid phone first');
-      return;
-    }
-    setTestBusy(true);
-    setTestResult('');
-    const origin = typeof window !== 'undefined' ? window.location.origin : '';
-    const tplName = cloudTemplates[testTemplateKey] || cloudTemplates.offer;
-    const params =
-      testTemplateKey === 'recovery'
-        ? ['عميل تجريبي', 'بيتزا ببروني × 1', '20', 'عرض تجريبي']
-        : testTemplateKey === 'winback'
-        ? ['عميل تجريبي', '30', 'خصم تجريبي 10%', origin]
-        : ['عميل تجريبي', 'عرض تجريبي من مطعم ميم', origin];
-
-    const res = await sendWhatsAppMessage({
-      settings: { ...activeSettings, mode: 'cloud' },
-      phone: clean,
-      message: 'رسالة تجريبية من مطعم ميم',
-      templateName: tplName,
-      bodyParams: params,
-    });
-    setTestBusy(false);
-    if (res.ok) {
-      setTestResult(
-        isAr
-          ? `نجح الإرسال عبر Meta Cloud API ✓ (معرف الرسالة: ${res.id || 'OK'})`
-          : `Sent ✓ (${res.id || 'OK'})`
-      );
-    } else {
-      setTestResult(
-        `${isAr ? 'فشل الإرسال:' : 'Failed:'} ${describeSendError(res.error)}${
-          res.detail ? ` — ${res.detail}` : ''
-        }`
-      );
-    }
+    await refreshStatus();
+    setNotice(
+      res.stopped
+        ? describeSendError(res.error)
+        : isAr
+        ? `تم إرسال الحملة — نجح: ${res.sent}، فشل: ${res.failed}`
+        : `Done — sent: ${res.sent}, failed: ${res.failed}`
+    );
   };
 
   const handleSaveCampaign = () => {
-    const record = saveCampaign({
+    const rec = saveCampaign({
       name: campaignName,
       segment,
       inactiveDays,
@@ -310,8 +289,8 @@ export default function WhatsAppPanel({
       template: campaignTemplate,
     });
     setSavedCampaigns(readCampaigns());
-    if (record && !campaignName) setCampaignName(record.name);
-    setNotice(isAr ? 'تم حفظ الحملة — تقدر تعيد استخدامها لاحقاً ✓' : 'Campaign saved ✓');
+    if (rec && !campaignName) setCampaignName(rec.name);
+    setNotice(isAr ? 'تم حفظ الحملة ✓' : 'Saved ✓');
   };
 
   const applyCampaign = (campaign) => {
@@ -322,74 +301,47 @@ export default function WhatsAppPanel({
     setOffer(campaign.offer || '');
     setCampaignTemplate(campaign.template || templates.offer);
     setSentQueueKeys(new Set());
-    setNotice(isAr ? 'تم تحميل الحملة ✓' : 'Campaign loaded ✓');
   };
 
   const tabs = [
     { id: 'recovery', icon: Clock, label: isAr ? `السلات المتروكة (${candidates.length})` : `Carts (${candidates.length})` },
     { id: 'campaigns', icon: Megaphone, label: isAr ? 'العروض والتذكير' : 'Campaigns' },
-    { id: 'settings', icon: Settings2, label: isAr ? 'وضع الإرسال و Meta' : 'Mode & Meta' },
+    { id: 'connect', icon: QrCode, label: isAr ? 'ربط الرقم' : 'Link Phone' },
     { id: 'log', icon: CheckCircle2, label: isAr ? 'السجل' : 'Log' },
   ];
 
   return (
     <div className="space-y-4">
-      {/* Header + Current Mode Banner */}
+      {/* Clean Header */}
       <div className="bg-white rounded-2xl border border-meem-200 p-4 space-y-3 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <MessageCircle className="w-5 h-5 text-emerald-600" />
-            <h2 className="font-black text-base">
-              {isAr ? 'رسائل وحملات الواتساب' : 'WhatsApp Recovery & Campaigns'}
-            </h2>
+            <h2 className="font-black text-base">{isAr ? 'الواتساب' : 'WhatsApp'}</h2>
+            <span
+              className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                isAutoConnected
+                  ? 'bg-emerald-100 text-emerald-800'
+                  : 'bg-meem-100 text-meem-700'
+              }`}
+            >
+              {isAutoConnected
+                ? isAr ? 'متصل' : 'Connected'
+                : isAr ? 'غير مرتبط' : 'Not linked'}
+            </span>
           </div>
-          <div className="flex items-center gap-2">
-            {dirty && (
-              <span className="px-2 py-1 rounded-full bg-amber-100 text-amber-800 text-[10px] font-black">
-                {isAr ? 'تغييرات غير محفوظة' : 'Unsaved'}
-              </span>
-            )}
+          {dirty && (
             <button
               type="button"
               onClick={handleSave}
               className={`${btnBase} bg-meem-950 text-gold-400 border-meem-950`}
             >
               <Save className="w-3.5 h-3.5" />
-              <span>{isAr ? 'حفظ' : 'Save'}</span>
+              <span>{isAr ? 'حفظ التغييرات' : 'Save'}</span>
             </button>
-          </div>
+          )}
         </div>
 
-        {/* Active Mode Indicator */}
-        <div
-          className={`flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl border text-[11px] font-bold ${
-            isCloud
-              ? 'bg-sky-50 border-sky-200 text-sky-900'
-              : 'bg-emerald-50 border-emerald-200 text-emerald-900'
-          }`}
-        >
-          <div className="flex items-center gap-2">
-            {isCloud ? <Cloud className="w-4 h-4 flex-shrink-0" /> : <Smartphone className="w-4 h-4 flex-shrink-0" />}
-            <span>
-              {isCloud
-                ? isAr
-                  ? 'الوضع الحالي: تلقائي عبر Meta Cloud API (here.now Proxy)'
-                  : 'Mode: Auto via Meta Cloud API (here.now Proxy)'
-                : isAr
-                ? 'الوضع الحالي: إرسال يدوي سريع (wa.me) — مجاني بدون سيرفر وبدون خطر حظر'
-                : 'Mode: Manual 1-click queue (wa.me) — Free, zero server, zero ban risk'}
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setPanel('settings')}
-            className="underline font-black flex-shrink-0"
-          >
-            {isAr ? 'تبديل الوضع' : 'Switch Mode'}
-          </button>
-        </div>
-
-        {/* Sub Tabs */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
           {tabs.map((tab) => {
             const Icon = tab.icon;
@@ -398,7 +350,10 @@ export default function WhatsAppPanel({
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => setPanel(tab.id)}
+                onClick={() => {
+                  choseTab.current = true;
+                  setPanel(tab.id);
+                }}
                 className={`px-2 py-2.5 rounded-xl text-[11px] font-black flex items-center justify-center gap-1.5 border ${
                   activeTab
                     ? 'bg-emerald-600 text-white border-emerald-600'
@@ -424,16 +379,9 @@ export default function WhatsAppPanel({
       {panel === 'recovery' && (
         <div className={cardClass}>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 className="font-black text-sm">
-                {isAr ? 'تذكير السلات المتروكة' : 'Abandoned Cart Recovery'}
-              </h3>
-              <p className="text-[11px] text-meem-500 font-bold">
-                {isAr
-                  ? `${candidates.length} جاهزة للتذكير من أصل ${allWithPhoneCarts.length} سلة برقم جوال.`
-                  : `${candidates.length} ready out of ${allWithPhoneCarts.length} carts with phone.`}
-              </p>
-            </div>
+            <h3 className="font-black text-sm">
+              {isAr ? 'السلات المتروكة' : 'Abandoned Carts'}
+            </h3>
             <button
               type="button"
               onClick={onRefreshCarts}
@@ -445,10 +393,8 @@ export default function WhatsAppPanel({
           </div>
 
           {candidates.length === 0 ? (
-            <p className="text-xs text-meem-500 font-bold py-4 text-center">
-              {isAr
-                ? 'لا توجد سلات متروكة برقم جوال بانتظار التذكير حالياً.'
-                : 'No pending abandoned carts with phone numbers right now.'}
+            <p className="text-xs text-meem-500 font-bold py-6 text-center">
+              {isAr ? 'لا توجد سلات متروكة بانتظار التذكير.' : 'No pending abandoned carts.'}
             </p>
           ) : (
             <div className="space-y-2.5">
@@ -464,7 +410,6 @@ export default function WhatsAppPanel({
                       <span className="text-emerald-700">{Math.round(Number(cart.total) || 0)} ﷼</span>
                     </div>
                     <p className="text-[11px] text-meem-600 truncate">{cart.itemsSummary}</p>
-                    <p className="text-[10px] text-meem-400">{formatTime(cart.timestamp, isAr)}</p>
                   </div>
                   <div className="flex items-center gap-1.5 flex-shrink-0">
                     <button
@@ -473,18 +418,13 @@ export default function WhatsAppPanel({
                       onClick={() => handleSendRecovery(cart)}
                       className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black flex items-center gap-1.5 disabled:opacity-50"
                     >
-                      {isCloud ? <Send className="w-3.5 h-3.5" /> : <ExternalLink className="w-3.5 h-3.5" />}
-                      <span>
-                        {isCloud
-                          ? isAr ? 'إرسال تلقائي' : 'Send Auto'
-                          : isAr ? 'فتح وإرسال واتساب' : 'Open WhatsApp'}
-                      </span>
+                      {isAutoConnected ? <Send className="w-3.5 h-3.5" /> : <ExternalLink className="w-3.5 h-3.5" />}
+                      <span>{isAr ? 'إرسال تذكير' : 'Send'}</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => dismissRecovery(cart)}
                       className="px-2.5 py-2 rounded-xl bg-white border border-meem-200 text-meem-600 text-[11px] font-bold hover:bg-meem-100"
-                      title={isAr ? 'تجاهل' : 'Dismiss'}
                     >
                       {isAr ? 'تجاهل' : 'Skip'}
                     </button>
@@ -496,23 +436,15 @@ export default function WhatsAppPanel({
         </div>
       )}
 
-      {/* ============ 2. CAMPAIGNS & WIN-BACK QUEUE ============ */}
+      {/* ============ 2. CAMPAIGNS & WIN-BACK ============ */}
       {panel === 'campaigns' && (
         <div className="space-y-4">
-          {/* Audience Selection */}
           <div className={cardClass}>
-            <div className="flex items-center gap-2">
-              <span className="w-6 h-6 rounded-full bg-meem-950 text-gold-400 text-[11px] font-black flex items-center justify-center">
-                ١
-              </span>
-              <h3 className="font-black text-sm">{isAr ? 'من سيستلم الرسالة؟' : 'Select Audience'}</h3>
-            </div>
-
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               {[
-                { id: 'inactive', label: isAr ? 'العملاء الغائبون (تذكير)' : 'Long-absent customers' },
-                { id: 'all', label: isAr ? 'كل العملاء (عروض)' : 'All customers' },
-                { id: 'vip', label: isAr ? 'الأكثر طلباً (VIP)' : 'Top customers (VIP)' },
+                { id: 'inactive', label: isAr ? 'العملاء الغائبون' : 'Absent customers' },
+                { id: 'all', label: isAr ? 'كل العملاء' : 'All customers' },
+                { id: 'vip', label: isAr ? 'الأكثر طلباً' : 'Top customers' },
               ].map((item) => (
                 <button
                   key={item.id}
@@ -521,10 +453,10 @@ export default function WhatsAppPanel({
                     setSegment(item.id);
                     setSentQueueKeys(new Set());
                   }}
-                  className={`px-3 py-2 rounded-xl text-[11px] font-black border ${
+                  className={`px-3 py-2.5 rounded-xl text-xs font-black border ${
                     segment === item.id
                       ? 'bg-emerald-600 text-white border-emerald-600'
-                      : 'bg-white text-meem-800 border-meem-200'
+                      : 'bg-meem-50 text-meem-800 border-meem-200'
                   }`}
                 >
                   {item.label}
@@ -535,9 +467,7 @@ export default function WhatsAppPanel({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {segment === 'inactive' && (
                 <label className="space-y-1 block">
-                  <span className={labelClass}>
-                    {isAr ? 'لم يطلب منذ كم يوم؟' : 'Days without order'}
-                  </span>
+                  <span className={labelClass}>{isAr ? 'غائب منذ (يوم)' : 'Absent days'}</span>
                   <input
                     type="number"
                     min="1"
@@ -552,7 +482,7 @@ export default function WhatsAppPanel({
               )}
               {segment === 'vip' && (
                 <label className="space-y-1 block">
-                  <span className={labelClass}>{isAr ? 'أقل عدد طلبات' : 'Minimum orders'}</span>
+                  <span className={labelClass}>{isAr ? 'أقل عدد طلبات' : 'Min orders'}</span>
                   <input
                     type="number"
                     min="1"
@@ -567,9 +497,7 @@ export default function WhatsAppPanel({
               )}
               {availableAreas.length > 0 && (
                 <label className="space-y-1 block">
-                  <span className={labelClass}>
-                    {isAr ? 'تصفية حسب الحارة / المنطقة (اختياري)' : 'Filter by area (optional)'}
-                  </span>
+                  <span className={labelClass}>{isAr ? 'الحارة / المنطقة' : 'Area'}</span>
                   <select
                     value={areaFilter}
                     onChange={(e) => {
@@ -578,7 +506,7 @@ export default function WhatsAppPanel({
                     }}
                     className={inputClass}
                   >
-                    <option value="">{isAr ? 'جميع الحارات' : 'All areas'}</option>
+                    <option value="">{isAr ? 'الكل' : 'All'}</option>
                     {availableAreas.map((a) => (
                       <option key={a} value={a}>{a}</option>
                     ))}
@@ -587,45 +515,18 @@ export default function WhatsAppPanel({
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="px-3 py-2 rounded-xl bg-meem-950 text-white text-[11px] font-black flex items-center gap-1">
-                <Users className="w-3 h-3" />
-                {isAr ? `${recipients.length} مستلم` : `${recipients.length} recipients`}
-              </span>
-              <button
-                type="button"
-                onClick={onRefreshCustomers}
-                className={`${btnBase} bg-white text-meem-800 border-meem-200`}
-              >
-                <RefreshCw className="w-3 h-3" />
-                <span>{isAr ? 'تحديث العملاء' : 'Refresh customers'}</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Message Composition */}
-          <div className={cardClass}>
-            <div className="flex items-center gap-2">
-              <span className="w-6 h-6 rounded-full bg-meem-950 text-gold-400 text-[11px] font-black flex items-center justify-center">
-                ٢
-              </span>
-              <h3 className="font-black text-sm">{isAr ? 'نص العرض والرسالة' : 'Message & Offer'}</h3>
-            </div>
             <label className="space-y-1 block">
-              <span className={labelClass}>
-                {isAr ? 'نص العرض (يُضاف في {{offer}})' : 'Offer text ({{offer}})'}
-              </span>
+              <span className={labelClass}>{isAr ? 'نص العرض' : 'Offer'}</span>
               <input
                 className={inputClass}
                 value={offer}
                 onChange={(e) => setOffer(e.target.value)}
-                placeholder={isAr ? 'مثال: خصم 15% اليوم على جميع الطلبات!' : 'e.g. 15% off today!'}
+                placeholder={isAr ? 'مثال: خصم 15% اليوم على جميع الطلبات' : 'e.g. 15% off today'}
               />
             </label>
+
             <label className="space-y-1 block">
-              <span className={labelClass}>
-                {isAr ? 'قالب الرسالة (المتغيرات: {{name}} {{offer}} {{days}} {{menuUrl}})' : 'Message template'}
-              </span>
+              <span className={labelClass}>{isAr ? 'نص الرسالة' : 'Message'}</span>
               <textarea
                 rows={4}
                 className={inputClass}
@@ -633,63 +534,43 @@ export default function WhatsAppPanel({
                 onChange={(e) => setCampaignTemplate(e.target.value)}
               />
             </label>
-          </div>
 
-          {/* Send Queue (Manual 1-Click or Cloud Auto) */}
-          <div className={cardClass}>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span className="w-6 h-6 rounded-full bg-meem-950 text-gold-400 text-[11px] font-black flex items-center justify-center">
-                  ٣
-                </span>
-                <h3 className="font-black text-sm">
-                  {isCloud
-                    ? isAr ? 'الإرسال التلقائي عبر Meta' : 'Send via Meta Cloud API'
-                    : isAr ? 'قائمة الإرسال السريع (ضغطة واحدة لكل عميل)' : '1-Click WhatsApp Queue'}
-                </h3>
-              </div>
-              {!isCloud && sentQueueKeys.size > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setSentQueueKeys(new Set())}
-                  className="text-[11px] font-bold text-meem-500 underline"
-                >
-                  {isAr ? 'إعادة ضبط القائمة' : 'Reset queue'}
-                </button>
-              )}
-            </div>
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <span className="px-3 py-2 rounded-xl bg-meem-950 text-white text-[11px] font-black flex items-center gap-1">
+                <Users className="w-3 h-3" />
+                {recipients.length} {isAr ? 'عميل' : 'customers'}
+              </span>
 
-            <div className="flex flex-wrap items-center gap-2">
-              {isCloud ? (
+              {isAutoConnected ? (
                 <button
                   type="button"
                   disabled={campaignBusy || recipients.length === 0}
-                  onClick={handleStartCloudCampaign}
-                  className="px-5 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-black flex items-center gap-1.5 disabled:opacity-50"
+                  onClick={handleStartAutoCampaign}
+                  className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black flex items-center gap-1.5 disabled:opacity-50"
                 >
                   <Send className="w-3.5 h-3.5" />
                   <span>
                     {campaignBusy
                       ? isAr ? 'جاري الإرسال...' : 'Sending...'
-                      : isAr ? `إرسال تلقائي إلى ${recipients.length}` : `Send to ${recipients.length}`}
+                      : isAr ? `إرسال للجميع (${recipients.length})` : `Send to all (${recipients.length})`}
                   </span>
                 </button>
               ) : (
                 <button
                   type="button"
                   disabled={!nextUnsentCustomer}
-                  onClick={() => nextUnsentCustomer && openManualForCustomer(nextUnsentCustomer)}
+                  onClick={() => nextUnsentCustomer && sendToCustomer(nextUnsentCustomer)}
                   className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black flex items-center gap-1.5 disabled:opacity-40"
                 >
                   <SkipForward className="w-4 h-4" />
                   <span>
                     {nextUnsentCustomer
                       ? isAr
-                        ? `إرسال للعميل التالي (${nextUnsentCustomer.name || nextUnsentCustomer.phone})`
+                        ? `إرسال للتالي (${nextUnsentCustomer.name || nextUnsentCustomer.phone})`
                         : `Next: ${nextUnsentCustomer.name || nextUnsentCustomer.phone}`
                       : isAr
-                      ? 'اكتملت القائمة ✓'
-                      : 'Queue complete ✓'}
+                      ? 'تم الإرسال للكل ✓'
+                      : 'Done ✓'}
                   </span>
                 </button>
               )}
@@ -700,11 +581,18 @@ export default function WhatsAppPanel({
                 className={`${btnBase} bg-white text-meem-800 border-meem-200`}
               >
                 <Save className="w-3 h-3" />
-                <span>{isAr ? 'حفظ الحملة' : 'Save campaign'}</span>
+                <span>{isAr ? 'حفظ الحملة' : 'Save'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={onRefreshCustomers}
+                className={`${btnBase} bg-white text-meem-800 border-meem-200`}
+              >
+                <RefreshCw className="w-3 h-3" />
               </button>
             </div>
 
-            {isCloud && progress.total > 0 && (
+            {isAutoConnected && progress.total > 0 && (
               <div className="space-y-1">
                 <div className="w-full h-2 rounded-full bg-meem-100 overflow-hidden">
                   <div
@@ -717,14 +605,12 @@ export default function WhatsAppPanel({
                 </p>
               </div>
             )}
+          </div>
 
-            {/* Recipients 1-click list */}
-            {recipients.length === 0 ? (
-              <p className="text-xs text-meem-500 font-bold py-2">
-                {isAr ? 'لا يوجد عملاء في هذه الشريحة حالياً.' : 'No customers match this filter.'}
-              </p>
-            ) : (
-              <div className="max-h-72 overflow-y-auto space-y-1.5 pt-1">
+          {/* Customers List */}
+          {recipients.length > 0 && (
+            <div className={cardClass}>
+              <div className="max-h-72 overflow-y-auto space-y-1.5">
                 {recipients.map((customer) => {
                   const key = customer.customerKey || customer.id || customer.phone;
                   const done = sentQueueKeys.has(key);
@@ -732,9 +618,7 @@ export default function WhatsAppPanel({
                     <div
                       key={key}
                       className={`flex items-center justify-between gap-2 p-2.5 rounded-xl border ${
-                        done
-                          ? 'bg-emerald-50/70 border-emerald-200'
-                          : 'bg-meem-50 border-meem-200'
+                        done ? 'bg-emerald-50/70 border-emerald-200' : 'bg-meem-50 border-meem-200'
                       }`}
                     >
                       <div className="min-w-0">
@@ -747,51 +631,41 @@ export default function WhatsAppPanel({
                             </span>
                           )}
                         </div>
-                        <span className="text-[10px] font-bold text-meem-500">
-                          {customer.ordersCount || 0} {isAr ? 'طلب' : 'orders'} • {Math.round(customer.totalSpent || 0)} ﷼
-                        </span>
                       </div>
                       <button
                         type="button"
-                        onClick={() => openManualForCustomer(customer)}
+                        onClick={() => sendToCustomer(customer)}
                         className={`px-3 py-1.5 rounded-lg text-[11px] font-black flex items-center gap-1 flex-shrink-0 ${
-                          done
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                          done ? 'bg-emerald-100 text-emerald-800' : 'bg-emerald-600 hover:bg-emerald-700 text-white'
                         }`}
                       >
                         {done ? <Check className="w-3.5 h-3.5" /> : <ExternalLink className="w-3.5 h-3.5" />}
-                        <span>{done ? (isAr ? 'تم الفتح' : 'Opened') : (isAr ? 'واتساب' : 'Send')}</span>
+                        <span>{done ? (isAr ? 'تم' : 'Done') : isAr ? 'إرسال' : 'Send'}</span>
                       </button>
                     </div>
                   );
                 })}
               </div>
-            )}
+            </div>
+          )}
 
-            {savedCampaigns.length > 0 && (
-              <div className="space-y-1.5 pt-2 border-t border-meem-200">
-                <p className={labelClass}>{isAr ? 'حملات محفوظة' : 'Saved campaigns'}</p>
+          {savedCampaigns.length > 0 && (
+            <div className={cardClass}>
+              <p className={labelClass}>{isAr ? 'حملات محفوظة' : 'Saved campaigns'}</p>
+              <div className="space-y-1.5">
                 {savedCampaigns.slice(0, 8).map((campaign) => (
                   <div
                     key={campaign.id}
                     className="flex items-center justify-between gap-2 p-2 rounded-lg bg-meem-50 border border-meem-200"
                   >
-                    <div className="min-w-0">
-                      <span className="block text-[11px] font-black text-meem-950 truncate">
-                        {campaign.name}
-                      </span>
-                      <span className="block text-[10px] text-meem-500">
-                        {formatTime(campaign.savedAt, isAr)}
-                      </span>
-                    </div>
+                    <span className="text-xs font-black text-meem-950 truncate">{campaign.name}</span>
                     <div className="flex items-center gap-1 flex-shrink-0">
                       <button
                         type="button"
                         onClick={() => applyCampaign(campaign)}
                         className="px-2.5 py-1 rounded-lg bg-white border border-meem-200 text-[10px] font-black"
                       >
-                        {isAr ? 'تحميل' : 'Load'}
+                        {isAr ? 'اختيار' : 'Load'}
                       </button>
                       <button
                         type="button"
@@ -807,190 +681,118 @@ export default function WhatsAppPanel({
                   </div>
                 ))}
               </div>
-            )}
-          </div>
+            </div>
+          )}
         </div>
       )}
 
-      {/* ============ 3. MODE & META CLOUD API SWITCH ============ */}
-      {panel === 'settings' && (
-        <div className="space-y-4">
-          <div className={cardClass}>
-            <h3 className="font-black text-sm">
-              {isAr ? 'اختر طريقة إرسال رسائل الواتساب' : 'Choose Sending Mode'}
-            </h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <button
-                type="button"
-                onClick={() => setForm({ ...form, mode: 'manual' })}
-                className={`p-4 rounded-2xl border text-start space-y-1 transition-all ${
-                  form.mode !== 'cloud'
-                    ? 'bg-emerald-50 border-emerald-500 ring-1 ring-emerald-500'
-                    : 'bg-meem-50 border-meem-200 hover:border-meem-400'
-                }`}
-              >
-                <div className="flex items-center gap-2 font-black text-xs text-meem-950">
-                  <Smartphone className="w-4 h-4 text-emerald-600" />
-                  <span>{isAr ? 'يدوي سريع (wa.me) — مفعّل الآن' : 'Manual 1-Click (wa.me)'}</span>
-                </div>
-                <p className="text-[11px] text-meem-600 font-bold leading-relaxed">
-                  {isAr
-                    ? 'مجاني بالكامل بدون سيرفر أو بطاقة بنكية وبدون أي خطر حظر. يفتح واتساب بالرسالة جاهزة وتضغط إرسال.'
-                    : '100% free, no server, no credit card, zero ban risk.'}
-                </p>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setForm({ ...form, mode: 'cloud' })}
-                className={`p-4 rounded-2xl border text-start space-y-1 transition-all ${
-                  form.mode === 'cloud'
-                    ? 'bg-sky-50 border-sky-500 ring-1 ring-sky-500'
-                    : 'bg-meem-50 border-meem-200 hover:border-meem-400'
-                }`}
-              >
-                <div className="flex items-center gap-2 font-black text-xs text-meem-950">
-                  <Cloud className="w-4 h-4 text-sky-600" />
-                  <span>{isAr ? 'Meta WhatsApp Cloud API (مستقبلاً)' : 'Meta Cloud API (Auto)'}</span>
-                </div>
-                <p className="text-[11px] text-meem-600 font-bold leading-relaxed">
-                  {isAr
-                    ? 'إرسال تلقائي رسمي عبر مسار here.now Proxy عند إكمال تجهيز حساب Meta والقوالب المعتمدة.'
-                    : 'Official automated sending via here.now Proxy once Meta setup is complete.'}
-                </p>
-              </button>
-            </div>
-          </div>
-
-          {/* Discount Settings */}
-          <div className={cardClass}>
-            <h3 className="font-black text-sm">{isAr ? 'عرض / كود الخصم (اختياري)' : 'Discount Offer'}</h3>
-            <label className="flex items-center gap-2 text-xs font-black text-meem-900 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={Boolean(form.discountEnabled)}
-                onChange={(e) => setForm({ ...form, discountEnabled: e.target.checked })}
-                className="w-4 h-4 accent-emerald-600"
-              />
-              <span>{isAr ? 'إرفاق خصم مع رسائل التذكير بالسلة' : 'Include discount in cart reminders'}</span>
-            </label>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <input
-                type="number"
-                min="1"
-                max="90"
-                className={inputClass}
-                value={form.discountPercent}
-                onChange={(e) => setForm({ ...form, discountPercent: Number(e.target.value) })}
-                placeholder={isAr ? 'نسبة الخصم %' : 'Discount %'}
-              />
-              <input
-                className={inputClass}
-                value={form.discountCode || ''}
-                onChange={(e) => setForm({ ...form, discountCode: e.target.value })}
-                placeholder={isAr ? 'كود الخصم (مثال: MEEM10)' : 'Code (e.g. MEEM10)'}
-              />
-            </div>
-          </div>
-
-          {/* Meta Cloud API Configuration (Ready for when user finishes Meta setup) */}
-          <div className={cardClass}>
+      {/* ============ 3. CONNECT QR ============ */}
+      {panel === 'connect' && (
+        <div className={cardClass}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-black text-sm">{isAr ? 'ربط رقم واتساب المطعم' : 'Link WhatsApp'}</h3>
             <div className="flex items-center gap-2">
-              <Cloud className="w-4 h-4 text-sky-600" />
-              <h3 className="font-black text-sm">
-                {isAr ? 'إعدادات Meta Cloud API (عند الجاهزية)' : 'Meta Cloud API Setup'}
-              </h3>
+              <button
+                type="button"
+                onClick={() => setShowConnFields((v) => !v)}
+                className={`${btnBase} bg-white text-meem-700 border-meem-200`}
+              >
+                <Settings2 className="w-3 h-3" />
+                <span>{isAr ? 'إعدادات الربط' : 'Settings'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={refreshStatus}
+                className={`${btnBase} bg-white text-meem-800 border-meem-200`}
+              >
+                <RefreshCw className={`w-3 h-3 ${statusLoading ? 'animate-spin' : ''}`} />
+                <span>{isAr ? 'تحديث' : 'Refresh'}</span>
+              </button>
             </div>
-            <p className="text-[11px] text-meem-600 font-bold leading-relaxed bg-sky-50 border border-sky-200 rounded-xl p-3">
-              {isAr
-                ? 'لتفعيل الإرسال التلقائي لاحقاً: (1) أضف السر WHATSAPP_TOKEN في لوحة here.now، (2) ارفع ملف .herenow/proxy.json موجهاً إلى Graph API برقم الهاتف، (3) اعتمد القوالب الثلاثة في Meta ثم بدّل الوضع إلى Meta Cloud API.'
-                : 'To activate later: add WHATSAPP_TOKEN secret in here.now, deploy .herenow/proxy.json pointing to Meta Graph API, approve the 3 templates, and switch mode to Meta Cloud API.'}
-            </p>
+          </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <label className="space-y-1 block">
-                <span className={labelClass}>{isAr ? 'قالب السلة المتروكة' : 'Recovery Template'}</span>
-                <input
-                  dir="ltr"
-                  className={inputClass}
-                  value={cloudTemplates.recovery}
-                  onChange={(e) =>
-                    setCloudTemplates({ ...cloudTemplates, recovery: e.target.value })
-                  }
-                />
-              </label>
-              <label className="space-y-1 block">
-                <span className={labelClass}>{isAr ? 'قالب العروض' : 'Offer Template'}</span>
-                <input
-                  dir="ltr"
-                  className={inputClass}
-                  value={cloudTemplates.offer}
-                  onChange={(e) =>
-                    setCloudTemplates({ ...cloudTemplates, offer: e.target.value })
-                  }
-                />
-              </label>
-              <label className="space-y-1 block">
-                <span className={labelClass}>{isAr ? 'قالب العملاء الغائبين' : 'Win-back Template'}</span>
-                <input
-                  dir="ltr"
-                  className={inputClass}
-                  value={cloudTemplates.winback}
-                  onChange={(e) =>
-                    setCloudTemplates({ ...cloudTemplates, winback: e.target.value })
-                  }
-                />
-              </label>
-              <label className="space-y-1 block">
-                <span className={labelClass}>{isAr ? 'لغة القوالب' : 'Language Code'}</span>
-                <input
-                  dir="ltr"
-                  className={inputClass}
-                  value={form.cloudTemplateLang || 'ar'}
-                  onChange={(e) => setForm({ ...form, cloudTemplateLang: e.target.value })}
-                />
-              </label>
+          {status.connected ? (
+            <div className="text-center space-y-2 py-6 bg-emerald-50 rounded-2xl border border-emerald-200">
+              <CheckCircle2 className="w-10 h-10 text-emerald-600 mx-auto" />
+              <p className="text-sm font-black text-emerald-900">
+                {isAr ? 'واتساب المطعم متصل وجاهز' : 'Connected & ready'}
+              </p>
+              <p className="text-xs font-bold text-meem-700" dir="ltr">
+                {String(status.me || '').split(':')[0].split('@')[0]}
+              </p>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className={`${btnBase} bg-white text-red-600 border-red-200 mx-auto mt-2`}
+              >
+                <Unplug className="w-3 h-3" />
+                <span>{isAr ? 'فصل الرقم' : 'Unlink'}</span>
+              </button>
             </div>
+          ) : status.online && status.qr ? (
+            <div className="flex flex-col sm:flex-row items-center gap-4 p-4 rounded-2xl bg-meem-50 border border-meem-200">
+              <img
+                src={status.qr}
+                alt="WhatsApp QR"
+                className="w-52 h-52 bg-white rounded-xl border border-meem-200 p-2 flex-shrink-0"
+              />
+              <ol className="text-xs font-bold text-meem-800 space-y-2 list-decimal list-inside">
+                <li>{isAr ? 'افتح واتساب على جوال المطعم' : 'Open WhatsApp on phone'}</li>
+                <li>{isAr ? 'الإعدادات ← الأجهزة المرتبطة' : 'Settings → Linked devices'}</li>
+                <li>{isAr ? 'اضغط «ربط جهاز» وامسح الرمز' : 'Tap Link a device and scan'}</li>
+              </ol>
+            </div>
+          ) : (
+            <div className="p-4 rounded-2xl bg-meem-50 border border-meem-200 text-xs font-bold text-meem-700 text-center space-y-2">
+              <QrCode className="w-8 h-8 text-meem-400 mx-auto" />
+              <p>
+                {status.authError
+                  ? isAr ? 'كلمة مرور الربط غير صحيحة.' : 'Invalid password.'
+                  : !String(form.gatewayUrl || '').trim()
+                  ? isAr ? 'أدخل رابط الربط من «إعدادات الربط» بالأعلى لإظهار رمز QR.' : 'Enter link URL in Settings above.'
+                  : isAr ? 'بانتظار الاتصال وظهور رمز QR...' : 'Waiting for connection...'}
+              </p>
+            </div>
+          )}
 
-            <div className="pt-2 border-t border-meem-200 space-y-2">
-              <span className={labelClass}>
-                {isAr ? 'اختبار اتصال Meta Cloud API' : 'Test Meta Cloud API'}
-              </span>
-              <div className="flex flex-wrap gap-2">
+          {(showConnFields || !String(form.gatewayUrl || '').trim()) && (
+            <div className="pt-3 border-t border-meem-200 grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="space-y-1 block">
+                <span className={labelClass}>{isAr ? 'رابط الربط' : 'Connection URL'}</span>
                 <input
-                  type="tel"
+                  className={inputClass}
+                  value={form.gatewayUrl || ''}
+                  onChange={(e) => setForm({ ...form, gatewayUrl: e.target.value })}
+                  placeholder="https://..."
                   dir="ltr"
-                  value={testPhone}
-                  onChange={(e) => setTestPhone(e.target.value)}
-                  placeholder="9665xxxxxxxx"
-                  className="flex-1 min-w-[160px] px-3 py-2 rounded-xl border border-meem-200 bg-white text-xs font-bold"
                 />
-                <select
-                  value={testTemplateKey}
-                  onChange={(e) => setTestTemplateKey(e.target.value)}
-                  className="px-3 py-2 rounded-xl border border-meem-200 bg-white text-xs font-bold"
-                >
-                  <option value="offer">{isAr ? 'عرض' : 'Offer'}</option>
-                  <option value="recovery">{isAr ? 'سلة متروكة' : 'Recovery'}</option>
-                  <option value="winback">{isAr ? 'عميل غائب' : 'Win-back'}</option>
-                </select>
+              </label>
+              <label className="space-y-1 block">
+                <span className={labelClass}>{isAr ? 'كلمة المرور' : 'Password'}</span>
+                <input
+                  className={inputClass}
+                  type="password"
+                  value={form.gatewayToken || ''}
+                  onChange={(e) => setForm({ ...form, gatewayToken: e.target.value })}
+                  dir="ltr"
+                />
+              </label>
+              <div className="sm:col-span-2 flex justify-end">
                 <button
                   type="button"
-                  disabled={testBusy}
-                  onClick={handleSendTestCloud}
-                  className="px-4 py-2 rounded-xl bg-sky-600 text-white text-xs font-black disabled:opacity-50"
+                  onClick={() => {
+                    onSave?.({ ...form, mode: 'gateway', templates });
+                    setSaveMsg(isAr ? 'تم الحفظ ✓' : 'Saved ✓');
+                    setTimeout(() => setSaveMsg(''), 2500);
+                    refreshStatus();
+                  }}
+                  className="px-4 py-2 rounded-xl bg-meem-950 text-gold-400 text-xs font-black"
                 >
-                  {testBusy ? (isAr ? 'جاري الفحص...' : 'Testing...') : isAr ? 'إرسال تجريبي' : 'Send Test'}
+                  {isAr ? 'حفظ واتصال' : 'Save & Connect'}
                 </button>
               </div>
-              {testResult && (
-                <p className="text-[11px] font-bold text-meem-800 bg-meem-50 border border-meem-200 rounded-xl px-3 py-2 flex items-center gap-1.5">
-                  <AlertTriangle className="w-3.5 h-3.5 text-amber-600 flex-shrink-0" />
-                  <span>{testResult}</span>
-                </p>
-              )}
             </div>
-          </div>
+          )}
         </div>
       )}
 
@@ -999,8 +801,8 @@ export default function WhatsAppPanel({
         <div className={cardClass}>
           <h3 className="font-black text-sm">{isAr ? 'سجل الإرسال' : 'Send Log'}</h3>
           {log.length === 0 ? (
-            <p className="text-xs text-meem-500 font-bold py-4 text-center">
-              {isAr ? 'لا توجد رسائل مسجلة بعد.' : 'No logged messages yet.'}
+            <p className="text-xs text-meem-500 font-bold py-6 text-center">
+              {isAr ? 'لا توجد رسائل مسجلة بعد.' : 'No messages logged yet.'}
             </p>
           ) : (
             <div className="space-y-2 max-h-96 overflow-y-auto">
@@ -1014,12 +816,7 @@ export default function WhatsAppPanel({
                       <span>{entry.name || entry.phone}</span>
                       <span dir="ltr" className="text-meem-500 font-bold">{entry.phone}</span>
                     </div>
-                    {entry.message && (
-                      <p className="text-meem-600 line-clamp-2">{entry.message}</p>
-                    )}
-                    {entry.error && (
-                      <p className="text-red-600 font-bold">{describeSendError(entry.error)}</p>
-                    )}
+                    {entry.message && <p className="text-meem-600 line-clamp-2">{entry.message}</p>}
                   </div>
                   <div className="text-end flex-shrink-0 space-y-1">
                     <span
@@ -1034,9 +831,9 @@ export default function WhatsAppPanel({
                       }`}
                     >
                       {entry.status === 'sent'
-                        ? isAr ? 'مرسل (Meta)' : 'Sent'
+                        ? isAr ? 'مرسل' : 'Sent'
                         : entry.status === 'link'
-                        ? isAr ? 'رابط يدوي' : 'Manual link'
+                        ? isAr ? 'تم الفتح' : 'Opened'
                         : entry.status === 'dismissed'
                         ? isAr ? 'تجاهل' : 'Skipped'
                         : isAr ? 'فشل' : 'Failed'}

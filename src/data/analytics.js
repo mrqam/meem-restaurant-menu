@@ -333,6 +333,11 @@ async function fetchAllAnalyticsRecords(maxPages = 200) {
       ? `?limit=100&cursor=${encodeURIComponent(cursor)}`
       : '?limit=100';
     const res = await fetch(`${SITE_DATA_BASE}/analytics_events${qs}`, { cache: 'no-store' });
+    if (res.status === 429) {
+      const err = new Error('rate_limited');
+      err.code = 'rate_limited';
+      throw err;
+    }
     if (!res.ok) throw new Error(`Site Data error ${res.status}`);
     const json = await res.json();
     const batch = Array.isArray(json.records) ? json.records : [];
@@ -341,6 +346,104 @@ async function fetchAllAnalyticsRecords(maxPages = 200) {
     cursor = json.nextCursor;
   }
   return { records: all, truncated: true };
+}
+
+let summaryRecordId = null;
+
+function buildCompactSummary(data) {
+  const topProds = {};
+  Object.values(data.productStats || {})
+    .sort((a, b) => b.ordered * 3 + b.added * 2 + b.views - (a.ordered * 3 + a.added * 2 + a.views))
+    .slice(0, 25)
+    .forEach((p) => {
+      topProds[p.id] = p;
+    });
+
+  const topLocs = {};
+  Object.values(data.locationStats || {})
+    .sort((a, b) => (b.count || 0) - (a.count || 0))
+    .slice(0, 25)
+    .forEach((l) => {
+      topLocs[l.area] = l;
+    });
+
+  const recentDaily = {};
+  Object.keys(data.dailyVisits || {})
+    .sort()
+    .slice(-30)
+    .forEach((k) => {
+      recentDaily[k] = data.dailyVisits[k];
+    });
+
+  return {
+    totalVisits: data.totalVisits || 0,
+    menuOpens: data.menuOpens || 0,
+    cartOpens: data.cartOpens || 0,
+    totalAddToCart: data.totalAddToCart || 0,
+    ordersCount: data.ordersCount || 0,
+    totalRevenue: data.totalRevenue || 0,
+    abandonedCount: data.abandonedCount || 0,
+    abandonedValue: data.abandonedValue || 0,
+    orderModes: data.orderModes || { delivery: 0, pickup: 0 },
+    paymentMethods: data.paymentMethods || { card: 0, cash: 0, split: 0 },
+    funnel: data.funnel || null,
+    dailyVisits: recentDaily,
+    productStats: topProds,
+    locationStats: topLocs,
+  };
+}
+
+async function fetchAnalyticsSummary() {
+  try {
+    const res = await fetch(`${SITE_DATA_BASE}/analytics_summary?limit=5`, { cache: 'no-store' });
+    if (!res.ok) return null;
+    const json = await res.json();
+    const rec = (json.records || []).find((r) => r?.data?.summary_key === 'main') || json.records?.[0];
+    if (!rec?.data?.snapshot) return null;
+    summaryRecordId = rec.id;
+    return {
+      snapshot: rec.data.snapshot,
+      updatedMs: Number(rec.data.updated_ms) || 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function saveAnalyticsSummary(data) {
+  try {
+    const snapshot = buildCompactSummary(data);
+    const body = {
+      summary_key: 'main',
+      snapshot,
+      updated_ms: Date.now(),
+    };
+    if (new TextEncoder().encode(JSON.stringify(body)).length > 14500) return;
+
+    if (summaryRecordId) {
+      const r = await fetch(`${SITE_DATA_BASE}/analytics_summary/${encodeURIComponent(summaryRecordId)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      if (r.ok) return;
+      summaryRecordId = null;
+    }
+    const createRes = await fetch(`${SITE_DATA_BASE}/analytics_summary`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Idempotency-Key': `sum-${Date.now()}`,
+      },
+      body: JSON.stringify(body),
+    });
+    if (createRes.ok) {
+      const created = await createRes.json();
+      if (created?.record?.id) summaryRecordId = created.record.id;
+    }
+  } catch {
+    // ignore background summary save errors
+  }
 }
 
 export function replayAnalyticsRecords(recordsNewestFirst) {
@@ -524,10 +627,26 @@ function parseCoordsFromRecord(d) {
   return null;
 }
 
-export async function fetchServerAnalytics() {
+export async function fetchServerAnalytics({ forceFull = false } = {}) {
+  // Fast path: load the pre-computed snapshot (1 request, < 300ms)
+  if (!forceFull) {
+    const summary = await fetchAnalyticsSummary();
+    if (summary?.snapshot && Date.now() - summary.updatedMs < 10 * 60 * 1000) {
+      const cached = getAnalytics();
+      const merged = {
+        ...cached,
+        ...summary.snapshot,
+        syncError: '',
+        syncUpdatedAt: summary.updatedMs,
+      };
+      saveAnalytics(merged);
+      return merged;
+    }
+  }
+
   try {
     const { records, truncated } = await fetchAllAnalyticsRecords(200);
-    // Resolve any coordinate-only location_area values to real Arabic neighborhood names
+    // Resolve at most 3 missing coordinate names per refresh so the UI stays snappy
     const toResolve = [];
     for (const rec of records) {
       const d = rec?.data;
@@ -538,6 +657,7 @@ export async function fetchServerAnalytics() {
           if (coords) toResolve.push({ d, coords });
         }
       }
+      if (toResolve.length >= 3) break;
     }
     for (const item of toResolve) {
       const areaName = await reverseGeocodeArea(item.coords.lat, item.coords.lng);
@@ -546,8 +666,6 @@ export async function fetchServerAnalytics() {
       }
     }
     const aggregated = replayAnalyticsRecords(records);
-    // Only a cut-off read needs the old totals. A full read is the truth, so a
-    // corrected number goes down when it must.
     if (truncated) {
       const cached = getAnalytics();
       aggregated.ordersCount = Math.max(aggregated.ordersCount, Number(cached.ordersCount) || 0);
@@ -556,10 +674,19 @@ export async function fetchServerAnalytics() {
         Number(cached.totalRevenue) || 0
       );
     }
+    aggregated.syncError = '';
+    aggregated.syncUpdatedAt = Date.now();
     saveAnalytics(aggregated);
+    // Save compact summary in background for instant loads on all devices
+    saveAnalyticsSummary(aggregated);
     return aggregated;
-  } catch {
-    return getAnalytics();
+  } catch (err) {
+    const fallback = getAnalytics();
+    const isRateLimit = err?.code === 'rate_limited';
+    return {
+      ...fallback,
+      syncError: isRateLimit ? 'rate_limited' : 'network_error',
+    };
   }
 }
 

@@ -13,6 +13,8 @@
         "order_mode": { "type": "string", "maxLength": 24 },
         "payment_method": { "type": "string", "maxLength": 24 },
         "items_summary": { "type": "string", "maxLength": 1200 },
+        "customer_name": { "type": "string", "maxLength": 120 },
+        "customer_phone": { "type": "string", "maxLength": 40 },
         "order_items": { "type": "object" },
         "location_area": { "type": "string", "maxLength": 120 },
         "location_address": { "type": "string", "maxLength": 240 },
@@ -23,7 +25,17 @@
       },
       "access": { "read": "public", "insert": "public", "update": "owner", "delete": "public" },
       "publicMutation": "open",
-      "rateLimit": "180/hour/ip"
+      "rateLimit": "1200/hour/ip"
+    },
+    "analytics_summary": {
+      "fields": {
+        "summary_key": { "type": "string", "required": true, "maxLength": 40 },
+        "snapshot": { "type": "object", "required": true },
+        "updated_ms": { "type": "integer", "minimum": 0 }
+      },
+      "access": { "read": "public", "insert": "public", "update": "public", "delete": "public" },
+      "publicMutation": "open",
+      "rateLimit": "600/hour/ip"
     },
     "store_settings": {
       "fields": {
@@ -34,6 +46,7 @@
         "branches": { "type": "object" },
         "admin_password": { "type": "string", "maxLength": 80 },
         "item_order": { "type": "array", "items": { "type": "string", "maxLength": 80 } },
+        "whatsapp": { "type": "object" },
         "updated_ms": { "type": "integer", "minimum": 0 }
       },
       "access": { "read": "public", "insert": "public", "update": "public", "delete": "public" },
