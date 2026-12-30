@@ -2138,11 +2138,17 @@ export default function AdminDashboard({
               </div>
 
               {/* Daily Performance Breakdown */}
-              {filteredDayEntries.length > 0 && (
-                <div className="bg-white rounded-2xl border border-meem-200 p-4 space-y-3 shadow-sm">
-                  <h3 className="font-black text-sm text-meem-950">
-                    {isAr ? 'تقرير الأداء اليومي' : 'Daily Performance'}
-                  </h3>
+              <div className="bg-white rounded-2xl border border-meem-200 p-4 space-y-3 shadow-sm">
+                <h3 className="font-black text-sm text-meem-950">
+                  {isAr ? 'تقرير الأداء اليومي' : 'Daily Performance'}
+                </h3>
+                {filteredDayEntries.length === 0 ? (
+                  <p className="text-xs font-bold text-meem-500 py-4 text-center">
+                    {isAr
+                      ? 'لا توجد بيانات يومية في هذه الفترة بعد.'
+                      : 'No daily data for this period yet.'}
+                  </p>
+                ) : (
                   <div className="overflow-x-auto">
                     <table className="w-full text-xs text-start">
                       <thead>
@@ -2169,8 +2175,8 @@ export default function AdminDashboard({
                       </tbody>
                     </table>
                   </div>
-                </div>
-              )}
+                )}
+              </div>
 
               {/* Recovered Abandoned Carts KPI Card */}
               {(() => {
