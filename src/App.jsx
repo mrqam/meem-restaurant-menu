@@ -27,6 +27,7 @@ import {
   trackCartAbandoned,
   trackOrderCompleted,
 } from './data/analytics';
+import { mergeWhatsAppSettings } from './data/whatsapp';
 import {
   fetchSiteConfig,
   syncSettingsToSiteData,
@@ -46,6 +47,8 @@ export default function App() {
     const path = window.location.pathname.replace(/\/+$/, '');
     return hash === '#admin' || params.get('admin') === '1' || path === '/admin';
   };
+
+  const orderSentAtRef = useRef(0);
 
   const [view, setView] = useState(() => (isAdminRoute() ? 'admin' : 'home'));
   const [storeConfig, setStoreConfig] = useState(() => getInitialStoreConfig());
@@ -159,6 +162,9 @@ export default function App() {
           deliverySettings: srv.deliverySettings
             ? { ...DEFAULT_DELIVERY_SETTINGS, ...srv.deliverySettings }
             : prev.deliverySettings,
+          whatsapp: srv.whatsapp
+            ? mergeWhatsAppSettings(srv.whatsapp)
+            : prev.whatsapp,
           adminPassword:
             typeof srv.adminPassword === 'string' && srv.adminPassword.length > 0
               ? srv.adminPassword
@@ -287,6 +293,7 @@ export default function App() {
           theme={storeConfig.theme}
           appearance={storeConfig.appearance}
           deliverySettings={storeConfig.deliverySettings}
+          whatsapp={storeConfig.whatsapp}
           adminPassword={storeConfig.adminPassword}
           onSaveItems={handleSaveItems}
           onSaveBranches={(branches) => updateAndSyncConfig((prev) => ({ ...prev, branches }))}
@@ -297,6 +304,7 @@ export default function App() {
           onSaveDeliverySettings={(deliverySettings) =>
             updateAndSyncConfig((prev) => ({ ...prev, deliverySettings }))
           }
+          onSaveWhatsApp={(whatsapp) => updateAndSyncConfig((prev) => ({ ...prev, whatsapp }))}
           onSavePassword={(adminPassword) =>
             updateAndSyncConfig((prev) => ({ ...prev, adminPassword }))
           }
@@ -426,13 +434,21 @@ export default function App() {
         onUpdateQty={handleUpdateCartQty}
         onRemoveItem={handleRemoveCartItem}
         onClearCart={handleClearCart}
-        onOrderCompleted={(payload) => trackOrderCompleted(payload)}
+        onOrderCompleted={(payload) => {
+          // One cart = one order. Clear it so a second click cannot record it again.
+          orderSentAtRef.current = Date.now();
+          trackOrderCompleted(payload);
+          setCart([]);
+          setIsCartOpen(false);
+        }}
         onOpenBranchSelector={() => {
           setIsCartOpen(false);
           setIsBranchModalOpen(true);
         }}
         onClose={() => {
-          if (cart.length > 0) {
+          // Never count a just-sent order as an abandoned cart.
+          const sentRecently = Date.now() - orderSentAtRef.current < 120000;
+          if (!sentRecently && cart.length > 0) {
             trackCartAbandoned(cart);
           }
           setIsCartOpen(false);
