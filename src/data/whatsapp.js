@@ -19,6 +19,14 @@ export const DEFAULT_WHATSAPP_SETTINGS = {
   discountPercent: 10,
   discountCode: '',
   discountText: '',
+  autoReplyEnabled: true,
+  autoReplyOrderEnabled: true,
+  autoReplyGeneralEnabled: false,
+  autoReplyCooldownHours: 6,
+  ownerAlertsEnabled: false,
+  ownerAlertOrders: true,
+  ownerAlertAbandoned: false,
+  ownerPhone: '',
   templates: {
     recovery:
       'أهلاً {{name}} 👋\nلاحظنا أنك تركت سلتك في مطعم ميم بدون إتمام الطلب.\n🛒 {{items}}\n💰 الإجمالي: {{total}} ﷼\n{{offer}}\nاطلب الآن: {{menuUrl}}',
@@ -26,6 +34,10 @@ export const DEFAULT_WHATSAPP_SETTINGS = {
       'أهلاً {{name}} 👋\nعرض جديد في مطعم ميم 🟡\n{{offer}}\nاطلب الآن: {{menuUrl}}',
     winback:
       'أهلاً {{name}} 👋\nاشتقنالك في مطعم ميم! مرّ {{days}} يوم منذ آخر طلب لك.\n{{offer}}\nاطلب الآن: {{menuUrl}}',
+    orderReply:
+      'أهلاً بك في مطعم ميم 🟡\nتم استلام طلبك بنجاح، وجاري تجهيزه ومراجعته الآن.\nشكراً لاختيارك مطعم ميم!\nللاطلاع على المنيو: {{menuUrl}}',
+    generalReply:
+      'أهلاً بك في مطعم ميم 🟡\nشكراً لتواصلك معنا، سيتم الرد عليك في أقرب وقت.\nللطلب السريع من المنيو: {{menuUrl}}',
   },
 };
 
@@ -42,6 +54,14 @@ const SETTING_KEYS = [
   'discountPercent',
   'discountCode',
   'discountText',
+  'autoReplyEnabled',
+  'autoReplyOrderEnabled',
+  'autoReplyGeneralEnabled',
+  'autoReplyCooldownHours',
+  'ownerAlertsEnabled',
+  'ownerAlertOrders',
+  'ownerAlertAbandoned',
+  'ownerPhone',
 ];
 
 export function mergeWhatsAppSettings(settings) {
@@ -55,6 +75,8 @@ export function mergeWhatsAppSettings(settings) {
     recovery: String(s.templates?.recovery || DEFAULT_WHATSAPP_SETTINGS.templates.recovery),
     offer: String(s.templates?.offer || DEFAULT_WHATSAPP_SETTINGS.templates.offer),
     winback: String(s.templates?.winback || DEFAULT_WHATSAPP_SETTINGS.templates.winback),
+    orderReply: String(s.templates?.orderReply || DEFAULT_WHATSAPP_SETTINGS.templates.orderReply),
+    generalReply: String(s.templates?.generalReply || DEFAULT_WHATSAPP_SETTINGS.templates.generalReply),
   };
   return out;
 }
@@ -162,6 +184,31 @@ export async function logoutGateway(gatewayUrl, gatewayToken) {
     return res.ok;
   } catch {
     return false;
+  }
+}
+
+export async function sendTestOwnerAlert({ gatewayUrl, gatewayToken, phone }) {
+  const base = gatewayBase(gatewayUrl);
+  if (!base) return { ok: false, error: 'gateway_offline' };
+  const normalized = normalizeWhatsAppPhone(phone);
+  if (!normalized) return { ok: false, error: 'invalid_phone' };
+  try {
+    const res = await fetchWithTimeout(
+      `${base}/test-alert`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...gatewayAuth(gatewayToken) },
+        body: JSON.stringify({ phone: normalized }),
+      },
+      15000
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data?.ok === false) {
+      return { ok: false, error: String(data?.error || `HTTP ${res.status}`) };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'gateway_offline' };
   }
 }
 

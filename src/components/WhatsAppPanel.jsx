@@ -15,6 +15,7 @@ import {
   SkipForward,
   Check,
   Settings2,
+  Bell,
 } from 'lucide-react';
 import {
   mergeWhatsAppSettings,
@@ -31,6 +32,7 @@ import {
   normalizeWhatsAppPhone,
   fetchGatewayStatus,
   logoutGateway,
+  sendTestOwnerAlert,
   describeSendError,
   readCampaigns,
   saveCampaign,
@@ -77,6 +79,7 @@ export default function WhatsAppPanel({
   const [notice, setNotice] = useState('');
   const [panel, setPanel] = useState('recovery');
   const [showConnFields, setShowConnFields] = useState(false);
+  const [testingAlert, setTestingAlert] = useState(false);
   const choseTab = useRef(false);
 
   const [campaignName, setCampaignName] = useState('');
@@ -306,6 +309,7 @@ export default function WhatsAppPanel({
   const tabs = [
     { id: 'recovery', icon: Clock, label: isAr ? `السلات المتروكة (${candidates.length})` : `Carts (${candidates.length})` },
     { id: 'campaigns', icon: Megaphone, label: isAr ? 'العروض والتذكير' : 'Campaigns' },
+    { id: 'automation', icon: Bell, label: isAr ? 'الردود والتنبيهات' : 'Auto & Alerts' },
     { id: 'connect', icon: QrCode, label: isAr ? 'ربط الرقم' : 'Link Phone' },
     { id: 'log', icon: CheckCircle2, label: isAr ? 'السجل' : 'Log' },
   ];
@@ -342,7 +346,7 @@ export default function WhatsAppPanel({
           )}
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
           {tabs.map((tab) => {
             const Icon = tab.icon;
             const activeTab = panel === tab.id;
@@ -683,6 +687,193 @@ export default function WhatsAppPanel({
               </div>
             </div>
           )}
+        </div>
+      )}
+
+      {/* ============ 2.5. AUTO-REPLIES & OWNER ALERTS ============ */}
+      {panel === 'automation' && (
+        <div className="space-y-4">
+          <div className={cardClass}>
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="font-black text-sm">
+                  {isAr ? 'الردود الآلية للزبائن' : 'Auto-Replies'}
+                </h3>
+                <p className="text-[11px] text-meem-500 font-bold">
+                  {isAr
+                    ? 'يرد رقم المطعم تلقائياً عند وصول طلب أو رسالة من الزبون.'
+                    : 'Automatically replies when customers message.'}
+                </p>
+              </div>
+              <label className="flex items-center gap-2 text-xs font-black cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(form.autoReplyEnabled)}
+                  onChange={(e) => setForm({ ...form, autoReplyEnabled: e.target.checked })}
+                  className="w-4 h-4 accent-emerald-600"
+                />
+                <span>{form.autoReplyEnabled ? (isAr ? 'مفعّل' : 'On') : (isAr ? 'موقوف' : 'Off')}</span>
+              </label>
+            </div>
+
+            {form.autoReplyEnabled && (
+              <div className="space-y-3 pt-2 border-t border-meem-100">
+                <label className="flex items-center gap-2 text-xs font-black text-meem-800 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(form.autoReplyOrderEnabled)}
+                    onChange={(e) => setForm({ ...form, autoReplyOrderEnabled: e.target.checked })}
+                    className="w-4 h-4 accent-emerald-600"
+                  />
+                  <span>{isAr ? 'رد تلقائي عند وصول طلب جديد وموقع' : 'Auto-reply to new orders'}</span>
+                </label>
+
+                {form.autoReplyOrderEnabled && (
+                  <label className="space-y-1 block">
+                    <span className={labelClass}>{isAr ? 'نص رسالة تأكيد استلام الطلب' : 'Order reply text'}</span>
+                    <textarea
+                      rows={3}
+                      className={inputClass}
+                      value={templates.orderReply}
+                      onChange={(e) => setTemplates({ ...templates, orderReply: e.target.value })}
+                    />
+                  </label>
+                )}
+
+                <label className="flex items-center gap-2 text-xs font-black text-meem-800 cursor-pointer pt-1">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(form.autoReplyGeneralEnabled)}
+                    onChange={(e) => setForm({ ...form, autoReplyGeneralEnabled: e.target.checked })}
+                    className="w-4 h-4 accent-emerald-600"
+                  />
+                  <span>{isAr ? 'رد ترحيبي عام لأي رسالة أخرى' : 'General welcome reply'}</span>
+                </label>
+
+                {form.autoReplyGeneralEnabled && (
+                  <div className="space-y-2">
+                    <label className="space-y-1 block">
+                      <span className={labelClass}>{isAr ? 'نص الرد الترحيبي العام' : 'General reply text'}</span>
+                      <textarea
+                        rows={3}
+                        className={inputClass}
+                        value={templates.generalReply}
+                        onChange={(e) => setTemplates({ ...templates, generalReply: e.target.value })}
+                      />
+                    </label>
+                    <label className="space-y-1 block max-w-[200px]">
+                      <span className={labelClass}>{isAr ? 'لا يُكرر لنفس الزبون قبل (ساعات)' : 'Cooldown (hours)'}</span>
+                      <input
+                        type="number"
+                        min="1"
+                        max="72"
+                        className={inputClass}
+                        value={form.autoReplyCooldownHours ?? 6}
+                        onChange={(e) =>
+                          setForm({ ...form, autoReplyCooldownHours: Number(e.target.value) || 6 })
+                        }
+                      />
+                    </label>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className={cardClass}>
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="font-black text-sm">
+                  {isAr ? 'تنبيهات صاحب العمل' : 'Owner Alerts'}
+                </h3>
+                <p className="text-[11px] text-meem-500 font-bold">
+                  {isAr
+                    ? 'تصلك رسالة تنبيه فورية من رقم المطعم عند وصول طلب جديد.'
+                    : 'Receive instant WhatsApp alerts from the restaurant number.'}
+                </p>
+              </div>
+              <label className="flex items-center gap-2 text-xs font-black cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(form.ownerAlertsEnabled)}
+                  onChange={(e) => setForm({ ...form, ownerAlertsEnabled: e.target.checked })}
+                  className="w-4 h-4 accent-emerald-600"
+                />
+                <span>{form.ownerAlertsEnabled ? (isAr ? 'مفعّل' : 'On') : (isAr ? 'موقوف' : 'Off')}</span>
+              </label>
+            </div>
+
+            <div className="space-y-3 pt-2 border-t border-meem-100">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                <label className="space-y-1 block">
+                  <span className={labelClass}>{isAr ? 'رقم واتساب صاحب العمل' : 'Owner WhatsApp Phone'}</span>
+                  <input
+                    className={inputClass}
+                    value={form.ownerPhone || ''}
+                    onChange={(e) => setForm({ ...form, ownerPhone: e.target.value })}
+                    placeholder="05xxxxxxxx"
+                    dir="ltr"
+                  />
+                </label>
+                <button
+                  type="button"
+                  disabled={testingAlert || !String(form.ownerPhone || '').trim()}
+                  onClick={async () => {
+                    setTestingAlert(true);
+                    setNotice('');
+                    const res = await sendTestOwnerAlert({
+                      gatewayUrl: form.gatewayUrl,
+                      gatewayToken: form.gatewayToken,
+                      phone: form.ownerPhone,
+                    });
+                    setTestingAlert(false);
+                    setNotice(
+                      res.ok
+                        ? isAr
+                          ? 'تم إرسال رسالة التنبيه التجريبي إلى جوالك ✓'
+                          : 'Test alert sent ✓'
+                        : describeSendError(res.error)
+                    );
+                  }}
+                  className={`${btnBase} bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600 py-2.5 disabled:opacity-50`}
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>{testingAlert ? (isAr ? 'جاري الإرسال...' : 'Sending...') : (isAr ? 'إرسال تنبيه تجريبي' : 'Send Test Alert')}</span>
+                </button>
+              </div>
+
+              <label className="flex items-center gap-2 text-xs font-black text-meem-800 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(form.ownerAlertOrders)}
+                  onChange={(e) => setForm({ ...form, ownerAlertOrders: e.target.checked })}
+                  className="w-4 h-4 accent-emerald-600"
+                />
+                <span>{isAr ? 'تنبيه عند وصول طلب جديد على واتساب المطعم' : 'Alert on new order'}</span>
+              </label>
+
+              <label className="flex items-center gap-2 text-xs font-black text-meem-800 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(form.ownerAlertAbandoned)}
+                  onChange={(e) => setForm({ ...form, ownerAlertAbandoned: e.target.checked })}
+                  className="w-4 h-4 accent-emerald-600"
+                />
+                <span>{isAr ? 'تنبيه عند إرسال تذكير لسلات متروكة' : 'Alert on abandoned cart reminders'}</span>
+              </label>
+            </div>
+
+            <div className="pt-2 flex justify-end">
+              <button
+                type="button"
+                onClick={handleSave}
+                className="px-5 py-2.5 rounded-xl bg-meem-950 text-gold-400 text-xs font-black flex items-center gap-1.5"
+              >
+                <Save className="w-3.5 h-3.5" />
+                <span>{isAr ? 'حفظ الإعدادات' : 'Save Settings'}</span>
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

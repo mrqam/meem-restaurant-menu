@@ -140,6 +140,10 @@ async function fetchSiteCollection(name, { maxPages = 40, stopBeforeMs = 0 } = {
 const DEFAULT_TEMPLATES = {
   recovery:
     'أهلاً {{name}} 👋\nلاحظنا أنك تركت سلتك في مطعم ميم بدون إتمام الطلب.\n🛒 {{items}}\n💰 الإجمالي: {{total}} ﷼\n{{offer}}\nطلبك محفوظ، ونقدر نجهزه لك الآن.\nاطلب الآن: {{menuUrl}}',
+  orderReply:
+    'أهلاً بك في مطعم ميم 🟡\nتم استلام طلبك بنجاح، وجاري تجهيزه ومراجعته الآن.\nشكراً لاختيارك مطعم ميم!\nللاطلاع على المنيو: {{menuUrl}}',
+  generalReply:
+    'أهلاً بك في مطعم ميم 🟡\nشكراً لتواصلك معنا، سيتم الرد عليك في أقرب وقت.\nللطلب السريع من المنيو: {{menuUrl}}',
 };
 
 const DEFAULT_SETTINGS = {
@@ -153,8 +157,151 @@ const DEFAULT_SETTINGS = {
   discountPercent: 10,
   discountCode: '',
   discountText: '',
+  autoReplyEnabled: true,
+  autoReplyOrderEnabled: true,
+  autoReplyGeneralEnabled: false,
+  autoReplyCooldownHours: 6,
+  ownerAlertsEnabled: false,
+  ownerAlertOrders: true,
+  ownerAlertAbandoned: false,
+  ownerPhone: '',
   templates: DEFAULT_TEMPLATES,
 };
+
+let settingsCache = { at: 0, value: null };
+async function getSettingsCached(maxAgeMs = 60000) {
+  if (settingsCache.value && Date.now() - settingsCache.at < maxAgeMs) {
+    return settingsCache.value;
+  }
+  try {
+    const fresh = await loadSettings();
+    settingsCache = { at: Date.now(), value: fresh };
+    return fresh;
+  } catch {
+    return settingsCache.value || DEFAULT_SETTINGS;
+  }
+}
+
+const lastAutoReplyByJid = new Map();
+const lastOrderReplyByJid = new Map();
+
+function extractIncomingText(msg) {
+  const m = msg?.message;
+  if (!m) return '';
+  return String(
+    m.conversation ||
+      m.extendedTextMessage?.text ||
+      m.imageMessage?.caption ||
+      m.videoMessage?.caption ||
+      m.documentMessage?.caption ||
+      ''
+  ).trim();
+}
+
+function isOrderMessage(msg, text) {
+  const t = String(text || '');
+  const hasLocation = Boolean(msg?.message?.locationMessage || msg?.message?.liveLocationMessage);
+  const hasOrderWords = /طلب\s*جديد|الإجمالي|الاجمالي|سلة|موقع\s*التوصيل|طريقة\s*الدفع|order|total|maps\.google|google\.com\/maps/i.test(
+    t
+  );
+  return hasOrderWords || (hasLocation && t.length > 0);
+}
+
+async function handleIncomingMessage(msg) {
+  try {
+    if (!msg?.key || msg.key.fromMe) return;
+    const jid = String(msg.key.remoteJid || '');
+    if (!jid || jid.endsWith('@g.us') || jid.endsWith('@newsletter') || jid === 'status@broadcast') {
+      return;
+    }
+
+    // Ignore old messages replayed on reconnect (older than 2 minutes)
+    const msgTsMs = (Number(msg.messageTimestamp) || 0) * 1000;
+    if (msgTsMs > 0 && Date.now() - msgTsMs > 2 * 60 * 1000) return;
+
+    const settings = await getSettingsCached();
+    if (!settings.enabled || (!settings.autoReplyEnabled && !settings.ownerAlertsEnabled)) return;
+
+    const rawPhone = jid.split('@')[0].split(':')[0];
+    const senderPhone = normalizePhone(rawPhone) || rawPhone;
+    const ownerPhone = normalizePhone(settings.ownerPhone || '');
+
+    // Never auto-reply to the owner's own phone to prevent loops
+    if (ownerPhone && senderPhone === ownerPhone) return;
+
+    const text = extractIncomingText(msg);
+    const hasLocation = Boolean(msg?.message?.locationMessage || msg?.message?.liveLocationMessage);
+    if (!text && !hasLocation) return;
+
+    const looksLikeOrder = isOrderMessage(msg, text);
+    const now = Date.now();
+    const senderName = String(msg.pushName || '').trim() || 'عميل';
+
+    if (looksLikeOrder) {
+      // Deduplicate order replies within 2 minutes per sender
+      const prevOrderTs = lastOrderReplyByJid.get(jid) || 0;
+      if (now - prevOrderTs < 2 * 60 * 1000) return;
+      lastOrderReplyByJid.set(jid, now);
+
+      if (settings.autoReplyEnabled && settings.autoReplyOrderEnabled) {
+        const replyText = renderMessage(settings.templates?.orderReply || DEFAULT_TEMPLATES.orderReply, {
+          name: senderName,
+          menuUrl: SITE_URL,
+          restaurant: 'مطعم ميم',
+        });
+        const res = await sendText({ to: senderPhone, message: replyText });
+        await appendLog({
+          kind: 'auto_reply_order',
+          phone: senderPhone,
+          name: senderName,
+          message: replyText,
+          status: res.status === 200 ? 'sent' : 'failed',
+          error: res.status === 200 ? '' : res.body?.error || '',
+        });
+      }
+
+      if (settings.ownerAlertsEnabled && settings.ownerAlertOrders && ownerPhone) {
+        const snippet = (text || 'موقع جديد').slice(0, 600);
+        const alertMsg = `🔔 طلب جديد وصل على واتساب المطعم\n👤 ${senderName}\n📱 ${senderPhone}\n\n${snippet}`;
+        const alertRes = await sendText({ to: ownerPhone, message: alertMsg });
+        await appendLog({
+          kind: 'owner_alert',
+          phone: ownerPhone,
+          name: 'صاحب المطعم',
+          message: alertMsg,
+          status: alertRes.status === 200 ? 'sent' : 'failed',
+          error: alertRes.status === 200 ? '' : alertRes.body?.error || '',
+        });
+      }
+      return;
+    }
+
+    // General auto-reply (respects cooldown hours)
+    if (settings.autoReplyEnabled && settings.autoReplyGeneralEnabled) {
+      const cooldownMs = Math.max(1, Number(settings.autoReplyCooldownHours) || 6) * 3600 * 1000;
+      const lastTs = lastAutoReplyByJid.get(jid) || 0;
+      if (now - lastTs < cooldownMs) return;
+      lastAutoReplyByJid.set(jid, now);
+
+      const replyText = renderMessage(settings.templates?.generalReply || DEFAULT_TEMPLATES.generalReply, {
+        name: senderName,
+        menuUrl: SITE_URL,
+        restaurant: 'مطعم ميم',
+      });
+      const res = await sendText({ to: senderPhone, message: replyText });
+      await appendLog({
+        kind: 'auto_reply_general',
+        phone: senderPhone,
+        name: senderName,
+        message: replyText,
+        status: res.status === 200 ? 'sent' : 'failed',
+        error: res.status === 200 ? '' : res.body?.error || '',
+      });
+    }
+  } catch (err) {
+    console.error('[gateway] incoming message handler error:', err?.message || err);
+  }
+}
 
 async function loadSettings() {
   const records = await fetchSiteCollection('store_settings', { maxPages: 3 });
@@ -317,6 +464,14 @@ async function startSocket({ fresh = false } = {}) {
 
     state.sock = sock;
     sock.ev.on('creds.update', saveCreds);
+
+    sock.ev.on('messages.upsert', async (event) => {
+      if (event?.type !== 'notify' || !Array.isArray(event.messages)) return;
+      for (const msg of event.messages) {
+        // eslint-disable-next-line no-await-in-loop
+        await handleIncomingMessage(msg);
+      }
+    });
 
     sock.ev.on('connection.update', async (update) => {
       const { connection, lastDisconnect, qr } = update;
@@ -532,7 +687,14 @@ async function runReminders() {
       await sleep(2500 + Math.floor(Math.random() * 900));
     }
     info.lastSent = sent;
-    if (sent > 0) console.log(`[gateway] sent ${sent} cart reminder(s)`);
+    if (sent > 0) {
+      console.log(`[gateway] sent ${sent} cart reminder(s)`);
+      const ownerPhone = normalizePhone(settings.ownerPhone || '');
+      if (settings.ownerAlertsEnabled && settings.ownerAlertAbandoned && ownerPhone) {
+        const alertMsg = `🛒 تنبيه: تم إرسال ${sent} تذكير لسلات متروكة الآن من واتساب المطعم.`;
+        await sendText({ to: ownerPhone, message: alertMsg }).catch(() => {});
+      }
+    }
     return { sent };
   } catch (err) {
     info.lastError = String(err?.message || err).slice(0, 300);
@@ -704,6 +866,18 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && url.pathname === '/send') {
       const body = await readJson(req);
       const result = await sendText(body);
+      return json(res, result.status, result.body);
+    }
+
+    if (req.method === 'POST' && url.pathname === '/test-alert') {
+      const body = await readJson(req);
+      const settings = await getSettingsCached(0);
+      const target = normalizePhone(body.phone || settings.ownerPhone || '');
+      if (!target) return json(res, 400, { ok: false, error: 'invalid_phone' });
+      const result = await sendText({
+        to: target,
+        message: '✅ تنبيه تجريبي من مطعم ميم — تنبيهات صاحب العمل تعمل بنجاح!',
+      });
       return json(res, result.status, result.body);
     }
 
