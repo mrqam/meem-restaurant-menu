@@ -389,9 +389,14 @@ function buildDiscountLine(s) {
 }
 
 function buildRecoveryMessage(cart, s) {
+  const qs = ['src=recovery'];
+  if (s.discountEnabled && s.discountCode && String(s.discountCode).trim()) {
+    qs.push(`code=${encodeURIComponent(String(s.discountCode).trim())}`);
+  }
+  const trackingUrl = `${SITE_URL}/?${qs.join('&')}`;
   return renderMessage(s.templates.recovery, {
     restaurant: 'مطعم ميم',
-    menuUrl: SITE_URL,
+    menuUrl: trackingUrl,
     name: cart?.customerName || 'عميلنا',
     items: cart?.itemsSummary || '',
     total: Math.round(Number(cart?.total) || 0),

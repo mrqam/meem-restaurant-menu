@@ -41,6 +41,7 @@ function emptyState() {
     orderedSessions: [],
     lastOrderBySession: {}, // sid -> { ts, total }
     lastOrderByPhone: {}, // phone -> { ts, total }
+    orderHistoryByPhone: {}, // phone -> [{ ts, total }] (for recovery attribution)
     abandonedMap: {}, // sid -> cart object
     completedOrders: [],
     geocodeCache: {},
@@ -262,6 +263,12 @@ export function createAnalyticsStore({ dataDir, siteUrl }) {
           return true;
         }
         state.lastOrderByPhone[phone] = { ts, total: orderTotal };
+        if (!state.orderHistoryByPhone) state.orderHistoryByPhone = {};
+        if (!Array.isArray(state.orderHistoryByPhone[phone])) state.orderHistoryByPhone[phone] = [];
+        state.orderHistoryByPhone[phone].push({ ts, total: orderTotal });
+        if (state.orderHistoryByPhone[phone].length > 50) {
+          state.orderHistoryByPhone[phone] = state.orderHistoryByPhone[phone].slice(-50);
+        }
         for (const [cartSid, cart] of Object.entries(state.abandonedMap)) {
           if (normalizePhone(cart.customerPhone) === phone && (Number(cart.timestamp) || 0) <= ts) {
             delete state.abandonedMap[cartSid];
@@ -460,6 +467,52 @@ export function createAnalyticsStore({ dataDir, siteUrl }) {
       completedOrders: Math.min(c.ordersCount, uniqueVisits),
     };
 
+    // Compute recovered abandoned cart stats from sent-log.json (48h attribution window)
+    let recoveryStats = {
+      remindersSent: 0,
+      recoveredCount: 0,
+      recoveryRate: 0,
+      recoveredRevenue: 0,
+    };
+    try {
+      const logRaw = await fs.readFile(path.join(dataDir, 'sent-log.json'), 'utf8');
+      const sentEntries = JSON.parse(logRaw);
+      if (Array.isArray(sentEntries)) {
+        const reminders = sentEntries.filter(
+          (e) => e && e.kind === 'recovery' && e.status === 'sent' && normalizePhone(e.phone)
+        );
+        const orderHistory = state.orderHistoryByPhone || {};
+        const usedOrders = new Set();
+        let recoveredCount = 0;
+        let recoveredRevenue = 0;
+        const WINDOW_MS = 48 * 3600 * 1000;
+        for (const rem of reminders) {
+          const phone = normalizePhone(rem.phone);
+          const remTs = Number(rem.ts) || 0;
+          const orders = orderHistory[phone] || [];
+          const match = orders.find((o) => {
+            const key = `${phone}:${o.ts}`;
+            return !usedOrders.has(key) && o.ts >= remTs && o.ts - remTs <= WINDOW_MS;
+          });
+          if (match) {
+            usedOrders.add(`${phone}:${match.ts}`);
+            recoveredCount += 1;
+            recoveredRevenue += Number(match.total) || 0;
+          }
+        }
+        const remindersSent = reminders.length;
+        recoveryStats = {
+          remindersSent,
+          recoveredCount,
+          recoveryRate:
+            remindersSent > 0 ? Math.round((recoveredCount / remindersSent) * 1000) / 10 : 0,
+          recoveredRevenue: Math.round(recoveredRevenue * 100) / 100,
+        };
+      }
+    } catch {
+      // sent-log.json may not exist yet before the first reminder is sent
+    }
+
     return {
       totalVisits: c.totalVisits,
       dailyVisits: c.dailyVisits,
@@ -477,6 +530,7 @@ export function createAnalyticsStore({ dataDir, siteUrl }) {
       completedOrders: state.completedOrders,
       abandonedCarts: displayedAbandoned,
       funnel,
+      recoveryStats,
       syncUpdatedAt: state.lastSyncMs || Date.now(),
       syncError: '',
       source: 'gateway-counters',

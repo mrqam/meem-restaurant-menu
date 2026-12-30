@@ -1934,6 +1934,50 @@ export default function AdminDashboard({
                 </div>
               </div>
 
+              {/* Recovered Abandoned Carts KPI Card */}
+              {(() => {
+                const rs = analyticsData.recoveryStats || {};
+                const sent = Number(rs.remindersSent) || 0;
+                const rec = Number(rs.recoveredCount) || 0;
+                const rate = Number(rs.recoveryRate) || 0;
+                const rev = Number(rs.recoveredRevenue) || 0;
+                return (
+                  <div className="bg-emerald-50/70 rounded-2xl border border-emerald-200 p-4 space-y-3 shadow-sm">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="font-black text-sm text-emerald-950">
+                        {isAr ? 'أداء استرداد السلات بالواتساب (خلال 48 ساعة)' : 'WhatsApp Cart Recovery (48h)'}
+                      </h3>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                      <div className="bg-white rounded-xl border border-emerald-100 p-3 text-center">
+                        <span className="text-[10px] font-bold text-meem-500 block">
+                          {isAr ? 'التذكيرات المرسلة' : 'Reminders Sent'}
+                        </span>
+                        <span className="text-xl font-black text-meem-950">{sent}</span>
+                      </div>
+                      <div className="bg-white rounded-xl border border-emerald-100 p-3 text-center">
+                        <span className="text-[10px] font-bold text-meem-500 block">
+                          {isAr ? 'السلات المستردة' : 'Recovered Carts'}
+                        </span>
+                        <span className="text-xl font-black text-emerald-700">{rec}</span>
+                      </div>
+                      <div className="bg-white rounded-xl border border-emerald-100 p-3 text-center">
+                        <span className="text-[10px] font-bold text-meem-500 block">
+                          {isAr ? 'نسبة الاسترداد' : 'Recovery Rate'}
+                        </span>
+                        <span className="text-xl font-black text-emerald-700">{rate}%</span>
+                      </div>
+                      <div className="bg-white rounded-xl border border-emerald-100 p-3 text-center">
+                        <span className="text-[10px] font-bold text-meem-500 block">
+                          {isAr ? 'المبيعات المستردة' : 'Recovered Sales'}
+                        </span>
+                        <span className="text-xl font-black text-meem-950">{rev} ﷼</span>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
+
               {/* Conversion Funnel & Order/Payment Breakdown */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="bg-white rounded-2xl border border-meem-200 p-5 space-y-3.5">

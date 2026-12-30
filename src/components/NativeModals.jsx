@@ -759,6 +759,7 @@ export function CartDialog({
   orderMode,
   deliveryLocation,
   deliverySettings,
+  whatsapp,
   onUpdateDeliveryLocation,
   onUpdateQty,
   onRemoveItem,
@@ -789,6 +790,26 @@ export function CartDialog({
   const [paymentMethod, setPaymentMethod] = useState('card'); // 'card' | 'cash' | 'split'
   const [splitCash, setSplitCash] = useState('');
   const [splitCard, setSplitCard] = useState('');
+  const [couponInput, setCouponInput] = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState('');
+  const [couponError, setCouponError] = useState('');
+
+  const configuredCode = String(whatsapp?.discountCode || '').trim().toUpperCase();
+  const configuredPercent = Math.max(1, Math.min(90, Number(whatsapp?.discountPercent) || 10));
+  const discountFeatureOn = Boolean(whatsapp?.discountEnabled && configuredCode);
+
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const urlCode = String(params.get('code') || '').trim().toUpperCase();
+      if (urlCode && discountFeatureOn && urlCode === configuredCode) {
+        setCouponInput(urlCode);
+        setAppliedCoupon(urlCode);
+      }
+    } catch {
+      // ignore
+    }
+  }, [discountFeatureOn, configuredCode]);
 
   useEffect(() => {
     if (!open) return;
@@ -824,7 +845,12 @@ export function CartDialog({
     orderMode === 'delivery' && deliv.deliveryFeeEnabled
       ? Math.max(0, Number(deliv.deliveryFee) || 0)
       : 0;
-  const grandTotal = subtotal + appliedDeliveryFee;
+  const isDiscountApplied =
+    discountFeatureOn && appliedCoupon && appliedCoupon.toUpperCase() === configuredCode;
+  const discountAmount = isDiscountApplied
+    ? Math.round(subtotal * (configuredPercent / 100) * 100) / 100
+    : 0;
+  const grandTotal = Math.max(0, Math.round((subtotal - discountAmount + appliedDeliveryFee) * 100) / 100);
   const minOrderAmount =
     orderMode === 'delivery' && deliv.minOrderEnabled
       ? Math.max(0, Number(deliv.minOrderAmount) || 0)
@@ -945,6 +971,13 @@ export function CartDialog({
 
     lines.push('');
     lines.push(isAr ? `💳 *طريقة الدفع:* ${paymentLabel}` : `💳 *Payment Method:* ${paymentLabel}`);
+    if (discountAmount > 0) {
+      lines.push(
+        isAr
+          ? `🎁 *كود الخصم (${appliedCoupon} - ${configuredPercent}%):* -${discountAmount} ﷼`
+          : `🎁 *Discount (${appliedCoupon} - ${configuredPercent}%):* -${discountAmount} SAR`
+      );
+    }
     if (appliedDeliveryFee > 0) {
       lines.push(
         isAr
@@ -1248,7 +1281,52 @@ export function CartDialog({
               </div>
             )}
 
-            {appliedDeliveryFee > 0 && (
+            {discountFeatureOn && (
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={couponInput}
+                    onChange={(e) => {
+                      setCouponInput(e.target.value);
+                      if (couponError) setCouponError('');
+                    }}
+                    placeholder={isAr ? 'أدخل كود الخصم' : 'Discount code'}
+                    dir="ltr"
+                    className="flex-1 px-3 py-2 rounded-xl bg-white border border-meem-200 text-xs font-black text-meem-950 focus:outline-none focus:border-gold-500 uppercase"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const code = couponInput.trim().toUpperCase();
+                      if (!code) return;
+                      if (code === configuredCode) {
+                        setAppliedCoupon(code);
+                        setCouponError('');
+                      } else {
+                        setAppliedCoupon('');
+                        setCouponError(isAr ? 'كود الخصم غير صحيح.' : 'Invalid discount code.');
+                      }
+                    }}
+                    className="px-4 py-2 rounded-xl bg-meem-950 text-gold-400 text-xs font-black"
+                  >
+                    {isAr ? 'تطبيق' : 'Apply'}
+                  </button>
+                </div>
+                {isDiscountApplied && (
+                  <p className="text-[11px] font-black text-emerald-700">
+                    {isAr
+                      ? `تم تطبيق خصم ${configuredPercent}% (${appliedCoupon}) — وفّرت ${discountAmount} ﷼ ✓`
+                      : `Applied ${configuredPercent}% discount (${appliedCoupon}) ✓`}
+                  </p>
+                )}
+                {couponError && (
+                  <p className="text-[11px] font-black text-red-600">{couponError}</p>
+                )}
+              </div>
+            )}
+
+            {(appliedDeliveryFee > 0 || discountAmount > 0) && (
               <div className="space-y-1 text-xs font-bold text-meem-600">
                 <div className="flex items-center justify-between">
                   <span>{isAr ? 'المجموع الفرعي' : 'Subtotal'}</span>
@@ -1256,12 +1334,24 @@ export function CartDialog({
                     {subtotal} {isAr ? '﷼' : 'SAR'}
                   </span>
                 </div>
-                <div className="flex items-center justify-between">
-                  <span>{isAr ? 'تكلفة التوصيل' : 'Delivery Fee'}</span>
-                  <span>
-                    {appliedDeliveryFee} {isAr ? '﷼' : 'SAR'}
-                  </span>
-                </div>
+                {discountAmount > 0 && (
+                  <div className="flex items-center justify-between text-emerald-700 font-black">
+                    <span>
+                      {isAr ? `الخصم (${configuredPercent}%)` : `Discount (${configuredPercent}%)`}
+                    </span>
+                    <span>
+                      -{discountAmount} {isAr ? '﷼' : 'SAR'}
+                    </span>
+                  </div>
+                )}
+                {appliedDeliveryFee > 0 && (
+                  <div className="flex items-center justify-between">
+                    <span>{isAr ? 'تكلفة التوصيل' : 'Delivery Fee'}</span>
+                    <span>
+                      {appliedDeliveryFee} {isAr ? '﷼' : 'SAR'}
+                    </span>
+                  </div>
+                )}
               </div>
             )}
 

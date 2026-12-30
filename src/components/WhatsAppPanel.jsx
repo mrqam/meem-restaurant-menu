@@ -79,6 +79,7 @@ export default function WhatsAppPanel({
   const [notice, setNotice] = useState('');
   const [panel, setPanel] = useState('recovery');
   const [showConnFields, setShowConnFields] = useState(false);
+  const [showRecoverySettings, setShowRecoverySettings] = useState(false);
   const [testingAlert, setTestingAlert] = useState(false);
   const choseTab = useRef(false);
 
@@ -381,62 +382,212 @@ export default function WhatsAppPanel({
 
       {/* ============ 1. ABANDONED CARTS ============ */}
       {panel === 'recovery' && (
-        <div className={cardClass}>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="font-black text-sm">
-              {isAr ? 'السلات المتروكة' : 'Abandoned Carts'}
-            </h3>
-            <button
-              type="button"
-              onClick={onRefreshCarts}
-              className={`${btnBase} bg-white text-meem-800 border-meem-200`}
-            >
-              <RefreshCw className="w-3 h-3" />
-              <span>{isAr ? 'تحديث' : 'Refresh'}</span>
-            </button>
-          </div>
-
-          {candidates.length === 0 ? (
-            <p className="text-xs text-meem-500 font-bold py-6 text-center">
-              {isAr ? 'لا توجد سلات متروكة بانتظار التذكير.' : 'No pending abandoned carts.'}
-            </p>
-          ) : (
-            <div className="space-y-2.5">
-              {candidates.map((cart) => (
-                <div
-                  key={cart.id}
-                  className="p-3 rounded-xl bg-meem-50 border border-meem-200 flex flex-wrap items-center justify-between gap-3"
+        <div className="space-y-4">
+          <div className={cardClass}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <h3 className="font-black text-sm">
+                  {isAr ? 'السلات المتروكة' : 'Abandoned Carts'}
+                </h3>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                    form.recoveryEnabled
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : 'bg-red-100 text-red-700'
+                  }`}
                 >
-                  <div className="min-w-0 flex-1 space-y-0.5">
-                    <div className="flex flex-wrap items-center gap-2 text-xs font-black text-meem-950">
-                      <span>{cart.customerName || (isAr ? 'عميل' : 'Customer')}</span>
-                      <span dir="ltr" className="text-meem-600">{cart.customerPhone}</span>
-                      <span className="text-emerald-700">{Math.round(Number(cart.total) || 0)} ﷼</span>
-                    </div>
-                    <p className="text-[11px] text-meem-600 truncate">{cart.itemsSummary}</p>
-                  </div>
-                  <div className="flex items-center gap-1.5 flex-shrink-0">
-                    <button
-                      type="button"
-                      disabled={busyCartId === cart.id}
-                      onClick={() => handleSendRecovery(cart)}
-                      className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black flex items-center gap-1.5 disabled:opacity-50"
-                    >
-                      {isAutoConnected ? <Send className="w-3.5 h-3.5" /> : <ExternalLink className="w-3.5 h-3.5" />}
-                      <span>{isAr ? 'إرسال تذكير' : 'Send'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => dismissRecovery(cart)}
-                      className="px-2.5 py-2 rounded-xl bg-white border border-meem-200 text-meem-600 text-[11px] font-bold hover:bg-meem-100"
-                    >
-                      {isAr ? 'تجاهل' : 'Skip'}
-                    </button>
-                  </div>
-                </div>
-              ))}
+                  {form.recoveryEnabled
+                    ? isAr ? 'التذكير مفعّل' : 'Active'
+                    : isAr ? 'متوقف' : 'Paused'}
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowRecoverySettings((v) => !v)}
+                  className={`${btnBase} bg-white text-meem-800 border-meem-200`}
+                >
+                  <Settings2 className="w-3 h-3" />
+                  <span>{isAr ? 'إعدادات التذكير والخصم' : 'Settings'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onRefreshCarts}
+                  className={`${btnBase} bg-white text-meem-800 border-meem-200`}
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  <span>{isAr ? 'تحديث' : 'Refresh'}</span>
+                </button>
+              </div>
             </div>
-          )}
+
+            {showRecoverySettings && (
+              <div className="p-4 rounded-2xl bg-meem-50 border border-meem-200 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="flex items-center gap-2 text-xs font-black text-meem-950 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(form.recoveryEnabled)}
+                      onChange={(e) => setForm({ ...form, recoveryEnabled: e.target.checked })}
+                      className="w-4 h-4 accent-emerald-600"
+                    />
+                    <span>
+                      {isAr ? 'تشغيل إرسال تذكير السلات المتروكة تلقائياً' : 'Enable automatic reminders'}
+                    </span>
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <label className="space-y-1 block">
+                    <span className={labelClass}>{isAr ? 'الانتظار قبل التذكير (دقيقة)' : 'Delay (minutes)'}</span>
+                    <input
+                      type="number"
+                      min="1"
+                      max="1440"
+                      className={inputClass}
+                      value={form.recoveryDelayMinutes ?? 20}
+                      onChange={(e) =>
+                        setForm({ ...form, recoveryDelayMinutes: Number(e.target.value) || 20 })
+                      }
+                    />
+                  </label>
+                  <label className="space-y-1 block">
+                    <span className={labelClass}>{isAr ? 'عدم تكرار لنفس الرقم قبل (ساعة)' : 'Cooldown (hours)'}</span>
+                    <input
+                      type="number"
+                      min="1"
+                      max="168"
+                      className={inputClass}
+                      value={form.recoveryCooldownHours ?? 24}
+                      onChange={(e) =>
+                        setForm({ ...form, recoveryCooldownHours: Number(e.target.value) || 24 })
+                      }
+                    />
+                  </label>
+                </div>
+
+                <label className="space-y-1 block">
+                  <span className={labelClass}>{isAr ? 'نص رسالة التذكير' : 'Reminder message'}</span>
+                  <textarea
+                    rows={4}
+                    className={inputClass}
+                    value={templates.recovery}
+                    onChange={(e) => setTemplates({ ...templates, recovery: e.target.value })}
+                  />
+                  <span className="text-[10px] font-bold text-meem-500 block">
+                    {isAr
+                      ? 'المتغيرات المتاحة: {{name}} الاسم · {{items}} الأصناف · {{total}} الإجمالي · {{offer}} الخصم · {{menuUrl}} الرابط'
+                      : 'Vars: {{name}}, {{items}}, {{total}}, {{offer}}, {{menuUrl}}'}
+                  </span>
+                </label>
+
+                <div className="pt-2 border-t border-meem-200 space-y-2.5">
+                  <label className="flex items-center gap-2 text-xs font-black text-meem-950 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(form.discountEnabled)}
+                      onChange={(e) => setForm({ ...form, discountEnabled: e.target.checked })}
+                      className="w-4 h-4 accent-emerald-600"
+                    />
+                    <span>{isAr ? 'تفعيل خصم وتطبيقه على السلة' : 'Enable discount code'}</span>
+                  </label>
+
+                  {form.discountEnabled && (
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      <label className="space-y-1 block">
+                        <span className={labelClass}>{isAr ? 'نسبة الخصم (%)' : 'Discount (%)'}</span>
+                        <input
+                          type="number"
+                          min="1"
+                          max="90"
+                          className={inputClass}
+                          value={form.discountPercent ?? 10}
+                          onChange={(e) =>
+                            setForm({
+                              ...form,
+                              discountPercent: Math.max(1, Math.min(90, Number(e.target.value) || 10)),
+                            })
+                          }
+                        />
+                      </label>
+                      <label className="space-y-1 block">
+                        <span className={labelClass}>{isAr ? 'كود الخصم' : 'Discount Code'}</span>
+                        <input
+                          className={inputClass}
+                          value={form.discountCode || ''}
+                          onChange={(e) => setForm({ ...form, discountCode: e.target.value })}
+                          placeholder="MEEM10"
+                          dir="ltr"
+                        />
+                      </label>
+                      <label className="space-y-1 block">
+                        <span className={labelClass}>{isAr ? 'سطر خصم مخصص (اختياري)' : 'Custom text (opt)'}</span>
+                        <input
+                          className={inputClass}
+                          value={form.discountText || ''}
+                          onChange={(e) => setForm({ ...form, discountText: e.target.value })}
+                          placeholder={isAr ? 'مثال: خصم 10% اليوم فقط' : 'Optional text'}
+                        />
+                      </label>
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex justify-end pt-1">
+                  <button
+                    type="button"
+                    onClick={handleSave}
+                    className="px-5 py-2 rounded-xl bg-meem-950 text-gold-400 text-xs font-black flex items-center gap-1.5"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    <span>{isAr ? 'حفظ الإعدادات' : 'Save Settings'}</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {candidates.length === 0 ? (
+              <p className="text-xs text-meem-500 font-bold py-6 text-center">
+                {isAr ? 'لا توجد سلات متروكة بانتظار التذكير.' : 'No pending abandoned carts.'}
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                {candidates.map((cart) => (
+                  <div
+                    key={cart.id}
+                    className="p-3 rounded-xl bg-meem-50 border border-meem-200 flex flex-wrap items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-2 text-xs font-black text-meem-950">
+                        <span>{cart.customerName || (isAr ? 'عميل' : 'Customer')}</span>
+                        <span dir="ltr" className="text-meem-600">{cart.customerPhone}</span>
+                        <span className="text-emerald-700">{Math.round(Number(cart.total) || 0)} ﷼</span>
+                      </div>
+                      <p className="text-[11px] text-meem-600 truncate">{cart.itemsSummary}</p>
+                    </div>
+                    <div className="flex items-center gap-1.5 flex-shrink-0">
+                      <button
+                        type="button"
+                        disabled={busyCartId === cart.id}
+                        onClick={() => handleSendRecovery(cart)}
+                        className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black flex items-center gap-1.5 disabled:opacity-50"
+                      >
+                        {isAutoConnected ? <Send className="w-3.5 h-3.5" /> : <ExternalLink className="w-3.5 h-3.5" />}
+                        <span>{isAr ? 'إرسال تذكير' : 'Send'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => dismissRecovery(cart)}
+                        className="px-2.5 py-2 rounded-xl bg-white border border-meem-200 text-meem-600 text-[11px] font-bold hover:bg-meem-100"
+                      >
+                        {isAr ? 'تجاهل' : 'Skip'}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       )}
 

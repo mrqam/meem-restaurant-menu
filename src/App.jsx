@@ -443,6 +443,7 @@ export default function App() {
         orderMode={orderMode}
         deliveryLocation={deliveryLocation}
         deliverySettings={storeConfig.deliverySettings}
+        whatsapp={storeConfig.whatsapp}
         onUpdateDeliveryLocation={setDeliveryLocation}
         onSelectBranch={setSelectedBranchId}
         onSelectOrderMode={setOrderMode}
@@ -481,6 +482,7 @@ export default function App() {
         orderMode={orderMode}
         deliveryLocation={deliveryLocation}
         deliverySettings={storeConfig.deliverySettings}
+        whatsapp={storeConfig.whatsapp}
         onUpdateDeliveryLocation={setDeliveryLocation}
         onUpdateQty={handleUpdateCartQty}
         onRemoveItem={handleRemoveCartItem}
