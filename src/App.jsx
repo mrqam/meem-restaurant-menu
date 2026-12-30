@@ -29,6 +29,7 @@ import {
 } from './data/analytics';
 import { mergeWhatsAppSettings } from './data/whatsapp';
 import CustomerAccountDialog from './components/CustomerAccountDialog';
+import QuickRegisterDialog from './components/QuickRegisterDialog';
 import {
   readCustomerProfile,
   saveCustomerProfile,
@@ -62,6 +63,7 @@ export default function App() {
     () => !isAdminRoute() && storeConfig.appearance?.showSplashScreen !== false
   );
   const pendingCartEntryRef = useRef(null);
+  const pendingItemRef = useRef(null);
   const [activeCategory, setActiveCategory] = useState('all');
   const [selectedItem, setSelectedItem] = useState(null);
   const [isLightPrimary, setIsLightPrimary] = useState(false);
@@ -87,6 +89,7 @@ export default function App() {
   const [isBranchModalOpen, setIsBranchModalOpen] = useState(false);
   const [isMobileNavOpen, setIsMobileNavOpen] = useState(false);
   const [isCartOpen, setIsCartOpen] = useState(false);
+  const [isQuickRegOpen, setIsQuickRegOpen] = useState(false);
   const [accountModal, setAccountModal] = useState({ open: false, tab: 'profile' });
   const [toastText, setToastText] = useState('');
   const [cart, setCart] = useState(() => {
@@ -133,15 +136,7 @@ export default function App() {
   }, [deliveryLocation]);
 
   useEffect(() => {
-    if (view === 'admin' || showSplash) return;
-    try {
-      if (!sessionStorage.getItem(LOCATION_PROMPTED_SESSION_KEY)) {
-        sessionStorage.setItem(LOCATION_PROMPTED_SESSION_KEY, '1');
-        setIsBranchModalOpen(true);
-      }
-    } catch {
-      // ignore sessionStorage errors
-    }
+    // New customers browse freely on entry; registration pops up when tapping an item.
   }, [view, showSplash]);
 
   const cartRef = useRef(cart);
@@ -247,11 +242,11 @@ export default function App() {
   };
 
   const handleAddToCart = (entry) => {
-    // Hard gate: customer MUST register a valid phone number before adding any item to cart
+    // Safety net: ensure phone is saved before adding to cart
     if (!hasSavedCustomerPhone()) {
       pendingCartEntryRef.current = entry;
       setSelectedItem(null);
-      setIsBranchModalOpen(true);
+      setIsQuickRegOpen(true);
       return;
     }
     commitAddToCart(entry);
@@ -281,7 +276,16 @@ export default function App() {
   };
 
   const handleSelectItem = (item) => {
-    if (item) trackProductView(item);
+    if (!item) {
+      setSelectedItem(null);
+      return;
+    }
+    trackProductView(item);
+    if (!hasSavedCustomerPhone()) {
+      pendingItemRef.current = item;
+      setIsQuickRegOpen(true);
+      return;
+    }
     setSelectedItem(item);
   };
 
@@ -511,6 +515,26 @@ export default function App() {
             trackCartAbandoned(cart);
           }
           setIsCartOpen(false);
+        }}
+      />
+
+      <QuickRegisterDialog
+        open={isQuickRegOpen}
+        isAr={isAr}
+        onClose={() => {
+          setIsQuickRegOpen(false);
+        }}
+        onSuccess={() => {
+          setIsQuickRegOpen(false);
+          if (pendingItemRef.current) {
+            const item = pendingItemRef.current;
+            pendingItemRef.current = null;
+            setSelectedItem(item);
+          } else if (pendingCartEntryRef.current) {
+            const pending = pendingCartEntryRef.current;
+            pendingCartEntryRef.current = null;
+            commitAddToCart(pending);
+          }
         }}
       />
 
