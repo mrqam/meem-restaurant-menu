@@ -55,6 +55,7 @@ export default function App() {
   const [showSplash, setShowSplash] = useState(
     () => !isAdminRoute() && storeConfig.appearance?.showSplashScreen !== false
   );
+  const pendingCartEntryRef = useRef(null);
   const [activeCategory, setActiveCategory] = useState('all');
   const [selectedItem, setSelectedItem] = useState(null);
   const [isLightPrimary, setIsLightPrimary] = useState(false);
@@ -204,17 +205,42 @@ export default function App() {
   const cartCount = cart.reduce((sum, entry) => sum + entry.qty, 0);
   const cartTotal = cart.reduce((sum, entry) => sum + entry.unitPrice * entry.qty, 0);
 
-  const handleAddToCart = (entry) => {
-    const cartKey = `${entry.id}__${entry.variantLabelAr}__${entry.option}__${entry.notes}`;
-    const existing = cart.find((p) => p.cartKey === cartKey);
-    const nextCart = existing
-      ? cart.map((p) => (p.cartKey === cartKey ? { ...p, qty: p.qty + entry.qty } : p))
-      : [...cart, { ...entry, cartKey }];
-    setCart(nextCart);
-    trackAddToCart(entry, nextCart);
+  const hasSavedCustomerPhone = () => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('meem_customer_profile_v1') || '{}');
+      const digits = String(saved?.phone || '')
+        .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+        .replace(/[^\d]/g, '');
+      return /^05\d{8}$/.test(digits) || /^5\d{8}$/.test(digits) || /^9665\d{8}$/.test(digits);
+    } catch {
+      return false;
+    }
+  };
+
+  const commitAddToCart = (entry) => {
+    setCart((prev) => {
+      const cartKey = `${entry.id}__${entry.variantLabelAr}__${entry.option}__${entry.notes}`;
+      const existing = prev.find((p) => p.cartKey === cartKey);
+      const nextCart = existing
+        ? prev.map((p) => (p.cartKey === cartKey ? { ...p, qty: p.qty + entry.qty } : p))
+        : [...prev, { ...entry, cartKey }];
+      trackAddToCart(entry, nextCart);
+      return nextCart;
+    });
     setToastText(
       isAr ? `تمت إضافة "${entry.nameAr}" إلى السلة` : `Added "${entry.nameEn}" to cart`
     );
+  };
+
+  const handleAddToCart = (entry) => {
+    // Hard gate: customer MUST register a valid phone number before adding any item to cart
+    if (!hasSavedCustomerPhone()) {
+      pendingCartEntryRef.current = entry;
+      setSelectedItem(null);
+      setIsBranchModalOpen(true);
+      return;
+    }
+    commitAddToCart(entry);
   };
 
   const handleUpdateCartQty = (cartKey, delta) => {
@@ -407,6 +433,11 @@ export default function App() {
             // ignore
           }
           setIsBranchModalOpen(false);
+          if (pendingCartEntryRef.current && hasSavedCustomerPhone()) {
+            const pending = pendingCartEntryRef.current;
+            pendingCartEntryRef.current = null;
+            commitAddToCart(pending);
+          }
         }}
       />
 
