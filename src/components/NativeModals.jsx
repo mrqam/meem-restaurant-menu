@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import { BRANCHES, SOCIAL_LINKS } from '../data/menuData';
 import { DEFAULT_DELIVERY_SETTINGS } from '../data/storeConfig';
-import { extractLocationArea, reverseGeocodeArea } from '../data/analytics';
+import { extractLocationArea, reverseGeocodeArea, saveCartContact } from '../data/analytics';
 import { upsertCustomer } from '../data/customers';
 import MeemLogo from './MeemLogo';
 import MapLocationPicker from './MapLocationPicker';
@@ -375,9 +375,51 @@ export function BranchSelectorDialog({
   onSelectOrderMode,
   onClose,
 }) {
-  const dialogRef = useNativeDialog(open, onClose);
+  const dialogRef = useNativeDialog(open, handleSafeClose);
   const autoTriedRef = useRef(false);
   const singleBranch = branches.find((b) => b.status === 'open') || branches[0];
+
+  const [entryName, setEntryName] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(CUSTOMER_PROFILE_KEY) || '{}');
+      return saved.name || '';
+    } catch {
+      return '';
+    }
+  });
+  const [entryPhone, setEntryPhone] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(CUSTOMER_PROFILE_KEY) || '{}');
+      return saved.phone || '';
+    } catch {
+      return '';
+    }
+  });
+  const [entryError, setEntryError] = useState('');
+
+  const hasValidPhone = isValidCustomerPhone(entryPhone);
+
+  function handleSafeClose() {
+    if (!isValidCustomerPhone(entryPhone)) {
+      setEntryError(
+        isAr
+          ? 'يرجى إدخال رقم جوال صحيح (مثال: 05xxxxxxxx) للمتابعة.'
+          : 'Please enter a valid mobile number (e.g. 05xxxxxxxx) to continue.'
+      );
+      return;
+    }
+    try {
+      localStorage.setItem(
+        CUSTOMER_PROFILE_KEY,
+        JSON.stringify({ name: entryName.trim(), phone: normalizeDigits(entryPhone).trim() })
+      );
+    } catch {
+      // ignore
+    }
+    saveCartContact({ name: entryName.trim(), phone: normalizeDigits(entryPhone).trim() });
+    setEntryError('');
+    onClose?.();
+  }
 
   const { locLoading, locError, captureGps } = useGeolocationCapture(isAr, (coords) => {
     onUpdateDeliveryLocation((prev) => ({
@@ -400,21 +442,54 @@ export function BranchSelectorDialog({
   return (
     <dialog
       ref={dialogRef}
-      closedby="any"
+      closedby={hasValidPhone ? 'any' : 'none'}
       className="m-auto w-[92vw] max-w-md rounded-3xl bg-white p-0 shadow-2xl backdrop:bg-black/70 overflow-hidden"
     >
-      <div dir={isAr ? 'rtl' : 'ltr'} className="p-5 space-y-5">
+      <div dir={isAr ? 'rtl' : 'ltr'} className="p-5 space-y-4 max-h-[90vh] overflow-y-auto">
         <div className="flex items-center justify-between">
           <h3 className="text-lg font-black text-meem-950">
-            {isAr ? 'طريقة الطلب والموقع' : 'Order Mode & Location'}
+            {isAr ? 'بيانات التواصل والموقع' : 'Contact & Location'}
           </h3>
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-8 h-8 rounded-full bg-meem-100 text-meem-800 flex items-center justify-center"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          {hasValidPhone && (
+            <button
+              type="button"
+              onClick={handleSafeClose}
+              className="w-8 h-8 rounded-full bg-meem-100 text-meem-800 flex items-center justify-center"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+
+        {/* Mandatory Phone & Optional Name (saved once for future visits) */}
+        <div className="p-3.5 rounded-2xl bg-gold-50/70 border border-gold-300 space-y-2.5">
+          <p className="text-[11px] font-black text-meem-900">
+            {isAr ? 'أدخل رقم جوالك لمتابعة التصفح والطلب (مطلوب):' : 'Enter your mobile number to continue (required):'}
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <input
+              type="tel"
+              inputMode="tel"
+              dir="ltr"
+              value={entryPhone}
+              onChange={(e) => {
+                setEntryPhone(e.target.value);
+                if (entryError) setEntryError('');
+              }}
+              placeholder="05xxxxxxxx *"
+              className="w-full px-3 py-2.5 rounded-xl bg-white border border-meem-200 text-xs font-black text-meem-950 focus:outline-none focus:border-gold-500 text-right"
+            />
+            <input
+              type="text"
+              value={entryName}
+              onChange={(e) => setEntryName(e.target.value)}
+              placeholder={isAr ? 'الاسم (اختياري)' : 'Name (optional)'}
+              className="w-full px-3 py-2.5 rounded-xl bg-white border border-meem-200 text-xs font-bold text-meem-950 focus:outline-none focus:border-gold-500"
+            />
+          </div>
+          {entryError && (
+            <p className="text-[11px] font-black text-red-600">{entryError}</p>
+          )}
         </div>
 
         {/* Delivery vs Pickup */}
@@ -559,10 +634,10 @@ export function BranchSelectorDialog({
 
             <button
               type="button"
-              onClick={onClose}
+              onClick={handleSafeClose}
               className="w-full py-3 rounded-xl bg-meem-950 text-gold-400 font-black text-xs"
             >
-              {isAr ? 'تأكيد الموقع والمتابعة' : 'Confirm Location & Continue'}
+              {isAr ? 'تأكيد والمتابعة للطلب' : 'Confirm & Continue'}
             </button>
           </div>
         ) : (
@@ -606,7 +681,7 @@ export function BranchSelectorDialog({
 
             <button
               type="button"
-              onClick={onClose}
+              onClick={handleSafeClose}
               className="w-full py-3 rounded-xl bg-meem-950 text-gold-400 font-black text-xs"
             >
               {isAr ? 'تأكيد الاستلام من المطعم' : 'Confirm Store Pickup'}
@@ -784,10 +859,22 @@ export function CartDialog({
       return '';
     }
   });
+  const lastSubmitRef = useRef({ key: '', at: 0 });
   const [formError, setFormError] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('card'); // 'card' | 'cash' | 'split'
   const [splitCash, setSplitCash] = useState('');
   const [splitCard, setSplitCard] = useState('');
+
+  useEffect(() => {
+    if (!open) return;
+    try {
+      const saved = JSON.parse(localStorage.getItem(CUSTOMER_PROFILE_KEY) || '{}');
+      if (saved.phone && !customerPhone) setCustomerPhone(saved.phone);
+      if (saved.name && !customerName) setCustomerName(saved.name);
+    } catch {
+      // ignore
+    }
+  }, [open]);
 
   useEffect(() => {
     try {
@@ -797,6 +884,10 @@ export function CartDialog({
       );
     } catch {
       // ignore
+    }
+    // Keep the contact with the cart so an abandoned cart can be recovered on WhatsApp.
+    if (customerName.trim() || customerPhone.trim()) {
+      saveCartContact({ name: customerName, phone: customerPhone });
     }
   }, [customerName, customerPhone]);
 
@@ -845,6 +936,15 @@ export function CartDialog({
       );
       return;
     }
+
+    // A double click used to record the same order two or three times.
+    const submitKey = [cleanPhone, orderMode, grandTotal, cart.map((e) => `${e.cartKey || e.id}x${e.qty}`).join('|')].join('#');
+    const nowMs = Date.now();
+    if (lastSubmitRef.current.key === submitKey && nowMs - lastSubmitRef.current.at < 120000) {
+      setFormError(isAr ? 'تم إرسال هذا الطلب بالفعل.' : 'This order was already sent.');
+      return;
+    }
+    lastSubmitRef.current = { key: submitKey, at: nowMs };
     setFormError('');
 
     const lines = [];
@@ -935,7 +1035,15 @@ export function CartDialog({
     const orderAddr = orderMode === 'delivery' ? String(deliveryLocation?.address || '').trim() : '';
     const orderMaps = orderMode === 'delivery' ? String(deliveryLocation?.mapsUrl || '').trim() : '';
 
-    onOrderCompleted?.({ cart, grandTotal, orderMode, paymentMethod, deliveryLocation });
+    onOrderCompleted?.({
+      cart,
+      grandTotal,
+      orderMode,
+      paymentMethod,
+      deliveryLocation,
+      customerName: cleanName,
+      customerPhone: cleanPhone,
+    });
     upsertCustomer({
       name: customerName.trim(),
       phone: customerPhone.trim(),

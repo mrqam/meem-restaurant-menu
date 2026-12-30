@@ -444,6 +444,13 @@ export function createAnalyticsStore({ dataDir, siteUrl }) {
     const abandonedCount = abandonedList.length;
     const abandonedValue =
       Math.round(abandonedList.reduce((s, x) => s + (Number(x.total) || 0), 0) * 100) / 100;
+    // Always include EVERY abandoned cart with a valid phone number so reachable
+    // WhatsApp customers are never hidden behind older anonymous carts.
+    const withPhone = abandonedList.filter((c) => normalizePhone(c.customerPhone));
+    const withoutPhone = abandonedList.filter((c) => !normalizePhone(c.customerPhone));
+    const displayedAbandoned = [...withPhone, ...withoutPhone.slice(0, MAX_ABANDONED_LOG)].sort(
+      (a, b) => (Number(b.timestamp) || 0) - (Number(a.timestamp) || 0)
+    );
 
     const uniqueVisits = visitSet.size > 0 ? Math.max(visitSet.size, c.totalVisits) : c.totalVisits;
     const funnel = {
@@ -468,7 +475,7 @@ export function createAnalyticsStore({ dataDir, siteUrl }) {
       productStats: c.productStats,
       locationStats: c.locationStats,
       completedOrders: state.completedOrders,
-      abandonedCarts: abandonedList.slice(0, MAX_ABANDONED_LOG),
+      abandonedCarts: displayedAbandoned,
       funnel,
       syncUpdatedAt: state.lastSyncMs || Date.now(),
       syncError: '',
