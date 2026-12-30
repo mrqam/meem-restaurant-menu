@@ -735,25 +735,15 @@ export async function resetServerAnalytics({ gatewayUrl = '', gatewayToken = '' 
   const empty = resetAnalytics();
   const base = String(gatewayUrl || '').trim().replace(/\/+$/, '');
   if (base) {
-    fetch(`${base}/analytics/reset`, {
-      method: 'POST',
-      headers: gatewayToken ? { 'x-gateway-token': String(gatewayToken).trim() } : {},
-    }).catch(() => {});
-  }
-  try {
-    const { records } = await fetchAllAnalyticsRecords(200);
-    for (let i = 0; i < records.length; i += 5) {
-      const chunk = records.slice(i, i + 5);
-      await Promise.all(
-        chunk.map((rec) =>
-          fetch(`${SITE_DATA_BASE}/analytics_events/${encodeURIComponent(rec.id)}`, {
-            method: 'DELETE',
-          }).catch(() => {})
-        )
-      );
+    try {
+      await fetch(`${base}/analytics/reset`, {
+        method: 'POST',
+        headers: gatewayToken ? { 'x-gateway-token': String(gatewayToken).trim() } : {},
+      });
+      return { ...empty, syncUpdatedAt: Date.now(), syncError: '', source: 'gateway-counters' };
+    } catch {
+      // fall through to local empty
     }
-  } catch {
-    // ignore network errors during reset
   }
   return empty;
 }

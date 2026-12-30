@@ -158,6 +158,7 @@ export default function AdminDashboard({
   const [confirmReset, setConfirmReset] = useState(false);
   const [analyticsData, setAnalyticsData] = useState(() => getAnalytics());
   const [analyticsLoading, setAnalyticsLoading] = useState(false);
+  const [analyticsPeriod, setAnalyticsPeriod] = useState('all'); // 'today' | '7d' | '30d' | 'all'
   const [confirmResetStats, setConfirmResetStats] = useState(false);
 
   const [customersList, setCustomersList] = useState([]);
@@ -1800,12 +1801,75 @@ export default function AdminDashboard({
           );
           const topLocations = allLocations.slice(0, 10);
 
-          const totalModes =
-            (analyticsData.orderModes?.delivery || 0) + (analyticsData.orderModes?.pickup || 0);
-          const totalPay =
-            (analyticsData.paymentMethods?.card || 0) +
-            (analyticsData.paymentMethods?.cash || 0) +
-            (analyticsData.paymentMethods?.split || 0);
+          const todayKey = new Date().toISOString().slice(0, 10);
+          const bucketsObj = analyticsData.dailyBuckets || {};
+          const cutoffDays =
+            analyticsPeriod === 'today' ? 1 : analyticsPeriod === '7d' ? 7 : analyticsPeriod === '30d' ? 30 : 0;
+          const allowedDayKey = (k) => {
+            if (cutoffDays === 0) return true;
+            if (cutoffDays === 1) return k === todayKey;
+            const diffMs = new Date(`${todayKey}T00:00:00Z`).getTime() - new Date(`${k}T00:00:00Z`).getTime();
+            const diffDays = diffMs / (24 * 3600 * 1000);
+            return diffDays >= 0 && diffDays < cutoffDays;
+          };
+          const filteredDayEntries = Object.entries(bucketsObj)
+            .filter(([k]) => allowedDayKey(k))
+            .sort(([a], [b]) => (a < b ? 1 : -1));
+
+          const useFilteredBuckets = analyticsPeriod !== 'all';
+          const bucketSum = filteredDayEntries.reduce(
+            (acc, [, b]) => ({
+              visits: acc.visits + (Number(b?.visits) || 0),
+              menuOpens: acc.menuOpens + (Number(b?.menuOpens) || 0),
+              addToCart: acc.addToCart + (Number(b?.addToCart) || 0),
+              ordersCount: acc.ordersCount + (Number(b?.ordersCount) || 0),
+              revenue: acc.revenue + (Number(b?.revenue) || 0),
+              delivery: acc.delivery + (Number(b?.delivery) || 0),
+              pickup: acc.pickup + (Number(b?.pickup) || 0),
+              card: acc.card + (Number(b?.card) || 0),
+              cash: acc.cash + (Number(b?.cash) || 0),
+              split: acc.split + (Number(b?.split) || 0),
+              abandonedCount: acc.abandonedCount + (Number(b?.abandonedCount) || 0),
+              abandonedValue: acc.abandonedValue + (Number(b?.abandonedValue) || 0),
+            }),
+            {
+              visits: 0,
+              menuOpens: 0,
+              addToCart: 0,
+              ordersCount: 0,
+              revenue: 0,
+              delivery: 0,
+              pickup: 0,
+              card: 0,
+              cash: 0,
+              split: 0,
+              abandonedCount: 0,
+              abandonedValue: 0,
+            }
+          );
+
+          const displayVisits = useFilteredBuckets ? bucketSum.visits : (analyticsData.totalVisits || 0);
+          const displayMenuOpens = useFilteredBuckets ? bucketSum.menuOpens : (analyticsData.menuOpens || 0);
+          const displayOrders = useFilteredBuckets ? bucketSum.ordersCount : ordersCount;
+          const displayRevenue = useFilteredBuckets
+            ? Math.round(bucketSum.revenue * 100) / 100
+            : totalRevenue;
+          const displayAbandoned = useFilteredBuckets ? bucketSum.abandonedCount : abandonedCount;
+          const displayAbandonedValue = useFilteredBuckets
+            ? Math.round(bucketSum.abandonedValue * 100) / 100
+            : abandonedValue;
+          const displayAvgOrder = displayOrders > 0 ? Math.round(displayRevenue / displayOrders) : 0;
+          const displayConversion =
+            displayVisits > 0 ? ((displayOrders / displayVisits) * 100).toFixed(1) : '0.0';
+
+          const totalModes = useFilteredBuckets
+            ? bucketSum.delivery + bucketSum.pickup
+            : (analyticsData.orderModes?.delivery || 0) + (analyticsData.orderModes?.pickup || 0);
+          const totalPay = useFilteredBuckets
+            ? bucketSum.card + bucketSum.cash + bucketSum.split
+            : (analyticsData.paymentMethods?.card || 0) +
+              (analyticsData.paymentMethods?.cash || 0) +
+              (analyticsData.paymentMethods?.split || 0);
 
           const formatTime = (ts) => {
             try {
@@ -1889,6 +1953,29 @@ export default function AdminDashboard({
                 </div>
               )}
 
+              {/* Time Period Filter Pills */}
+              <div className="flex flex-wrap items-center gap-2">
+                {[
+                  { id: 'today', label: isAr ? 'اليوم' : 'Today' },
+                  { id: '7d', label: isAr ? 'آخر 7 أيام' : 'Last 7 Days' },
+                  { id: '30d', label: isAr ? 'آخر 30 يوماً' : 'Last 30 Days' },
+                  { id: 'all', label: isAr ? 'الكل' : 'All Time' },
+                ].map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => setAnalyticsPeriod(p.id)}
+                    className={`px-3.5 py-2 rounded-xl text-xs font-black border transition-all ${
+                      analyticsPeriod === p.id
+                        ? 'bg-meem-950 text-gold-400 border-meem-950 shadow-sm'
+                        : 'bg-white text-meem-700 border-meem-200 hover:border-meem-400'
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+
               {/* 4 KPI Cards */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className="bg-white rounded-2xl border border-meem-200 p-4 space-y-1 shadow-sm">
@@ -1896,10 +1983,10 @@ export default function AdminDashboard({
                     {isAr ? 'إجمالي الزيارات' : 'Total Visits'}
                   </span>
                   <div className="text-2xl font-black text-meem-950">
-                    {analyticsData.totalVisits || 0}
+                    {displayVisits}
                   </div>
                   <span className="text-[10px] font-bold text-meem-400">
-                    {isAr ? `فتح المنيو: ${analyticsData.menuOpens || 0}` : `Menu opens: ${analyticsData.menuOpens || 0}`}
+                    {isAr ? `فتح المنيو: ${displayMenuOpens}` : `Menu opens: ${displayMenuOpens}`}
                   </span>
                 </div>
 
@@ -1907,9 +1994,9 @@ export default function AdminDashboard({
                   <span className="text-[11px] font-bold text-meem-500">
                     {isAr ? 'الطلبات المكتملة' : 'Completed Orders'}
                   </span>
-                  <div className="text-2xl font-black text-emerald-700">{ordersCount}</div>
+                  <div className="text-2xl font-black text-emerald-700">{displayOrders}</div>
                   <span className="text-[10px] font-bold text-emerald-600">
-                    {isAr ? `نسبة التحويل: ${conversionRate}%` : `Conversion: ${conversionRate}%`}
+                    {isAr ? `نسبة التحويل: ${displayConversion}%` : `Conversion: ${displayConversion}%`}
                   </span>
                 </div>
 
@@ -1917,9 +2004,9 @@ export default function AdminDashboard({
                   <span className="text-[11px] font-bold text-meem-500">
                     {isAr ? 'السلات المتروكة' : 'Abandoned Carts'}
                   </span>
-                  <div className="text-2xl font-black text-amber-600">{abandonedCount}</div>
+                  <div className="text-2xl font-black text-amber-600">{displayAbandoned}</div>
                   <span className="text-[10px] font-bold text-amber-700">
-                    {isAr ? `بقيمة: ${abandonedValue} ﷼` : `Value: ${abandonedValue} SAR`}
+                    {isAr ? `بقيمة: ${displayAbandonedValue} ﷼` : `Value: ${displayAbandonedValue} SAR`}
                   </span>
                 </div>
 
@@ -1927,12 +2014,47 @@ export default function AdminDashboard({
                   <span className="text-[11px] font-bold text-meem-500">
                     {isAr ? 'إجمالي المبيعات' : 'Total Sales'}
                   </span>
-                  <div className="text-2xl font-black text-meem-950">{totalRevenue} ﷼</div>
+                  <div className="text-2xl font-black text-meem-950">{displayRevenue} ﷼</div>
                   <span className="text-[10px] font-bold text-meem-500">
-                    {isAr ? `متوسط الطلب: ${avgOrder} ﷼` : `Avg order: ${avgOrder} SAR`}
+                    {isAr ? `متوسط الطلب: ${displayAvgOrder} ﷼` : `Avg order: ${displayAvgOrder} SAR`}
                   </span>
                 </div>
               </div>
+
+              {/* Daily Performance Breakdown */}
+              {filteredDayEntries.length > 0 && (
+                <div className="bg-white rounded-2xl border border-meem-200 p-4 space-y-3 shadow-sm">
+                  <h3 className="font-black text-sm text-meem-950">
+                    {isAr ? 'تقرير الأداء اليومي' : 'Daily Performance'}
+                  </h3>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs text-start">
+                      <thead>
+                        <tr className="border-b border-meem-200 text-meem-500 font-black">
+                          <th className="py-2 px-2 text-start">{isAr ? 'التاريخ' : 'Date'}</th>
+                          <th className="py-2 px-2 text-center">{isAr ? 'الزيارات' : 'Visits'}</th>
+                          <th className="py-2 px-2 text-center">{isAr ? 'الطلبات' : 'Orders'}</th>
+                          <th className="py-2 px-2 text-center">{isAr ? 'السلات المتروكة' : 'Abandoned'}</th>
+                          <th className="py-2 px-2 text-end">{isAr ? 'المبيعات' : 'Sales'}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {filteredDayEntries.slice(0, 14).map(([day, b]) => (
+                          <tr key={day} className="border-b border-meem-100 last:border-b-0 font-bold">
+                            <td className="py-2 px-2 text-meem-900" dir="ltr">{day}</td>
+                            <td className="py-2 px-2 text-center text-meem-700">{b.visits || 0}</td>
+                            <td className="py-2 px-2 text-center text-emerald-700 font-black">{b.ordersCount || 0}</td>
+                            <td className="py-2 px-2 text-center text-amber-700">{b.abandonedCount || 0}</td>
+                            <td className="py-2 px-2 text-end text-meem-950 font-black">
+                              {Math.round((Number(b.revenue) || 0) * 100) / 100} ﷼
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
 
               {/* Recovered Abandoned Carts KPI Card */}
               {(() => {

@@ -16,15 +16,34 @@ function normalizePhone(raw) {
   return digits.length >= 10 ? digits.slice(-12) : '';
 }
 
+function emptyDayBucket() {
+  return {
+    visits: 0,
+    menuOpens: 0,
+    addToCart: 0,
+    ordersCount: 0,
+    revenue: 0,
+    delivery: 0,
+    pickup: 0,
+    card: 0,
+    cash: 0,
+    split: 0,
+    abandonedCount: 0,
+    abandonedValue: 0,
+  };
+}
+
 function emptyState() {
   return {
-    version: 1,
+    version: 2,
+    resetAfterMs: 0,
     lastSyncMs: 0,
     totalEventsProcessed: 0,
     seenIds: [],
     counters: {
       totalVisits: 0,
       dailyVisits: {},
+      dailyBuckets: {},
       menuOpens: 0,
       cartOpens: 0,
       totalAddToCart: 0,
@@ -209,18 +228,27 @@ export function createAnalyticsStore({ dataDir, siteUrl }) {
 
     const type = d?.event_type;
     const ts = Number(d?.ts) || (createdAtFallback ? new Date(createdAtFallback).getTime() : Date.now());
+    if (state.resetAfterMs > 0 && ts < state.resetAfterMs) return false;
     const dayKey = d?.day_key || new Date(ts).toISOString().slice(0, 10);
     const sid = d?.session_id ? String(d.session_id) : '';
     const c = state.counters;
+    if (!c.dailyBuckets) c.dailyBuckets = {};
+    const ensureBucket = (k) => {
+      if (!c.dailyBuckets[k]) c.dailyBuckets[k] = emptyDayBucket();
+      return c.dailyBuckets[k];
+    };
+    const bucket = ensureBucket(dayKey);
 
     state.totalEventsProcessed += 1;
 
     if (type === 'visit') {
       c.totalVisits += 1;
+      bucket.visits += 1;
       if (sid) visitSet.add(sid);
       c.dailyVisits[dayKey] = (c.dailyVisits[dayKey] || 0) + 1;
     } else if (type === 'menu_open') {
       c.menuOpens += 1;
+      bucket.menuOpens += 1;
       if (sid) menuSet.add(sid);
     } else if (type === 'cart_open') {
       c.cartOpens += 1;
@@ -229,6 +257,7 @@ export function createAnalyticsStore({ dataDir, siteUrl }) {
     } else if (type === 'add_to_cart') {
       const qty = Math.max(1, Number(d.qty) || 1);
       c.totalAddToCart += qty;
+      bucket.addToCart += qty;
       if (sid) cartSet.add(sid);
       if (d.item_id) {
         ensureProduct(d.item_id, d.item_name).added += qty;
@@ -236,6 +265,7 @@ export function createAnalyticsStore({ dataDir, siteUrl }) {
     } else if (type === 'cart_abandoned') {
       const cartSid = sid || recId || `cart-${ts}`;
       if (!orderedSet.has(cartSid) && (Number(d.items_count) || 0) > 0) {
+        const isNewCart = !state.abandonedMap[cartSid];
         state.abandonedMap[cartSid] = {
           id: cartSid,
           timestamp: ts,
@@ -245,6 +275,10 @@ export function createAnalyticsStore({ dataDir, siteUrl }) {
           customerName: d.customer_name || '',
           customerPhone: d.customer_phone || '',
         };
+        if (isNewCart) {
+          bucket.abandonedCount += 1;
+          bucket.abandonedValue = Math.round((bucket.abandonedValue + (Number(d.total) || 0)) * 100) / 100;
+        }
       }
     } else if (type === 'order_completed') {
       const orderTotal = Number(d.total) || 0;
@@ -276,12 +310,24 @@ export function createAnalyticsStore({ dataDir, siteUrl }) {
         }
       }
 
-      if (d.order_mode === 'pickup') c.orderModes.pickup += 1;
-      else c.orderModes.delivery += 1;
+      if (d.order_mode === 'pickup') {
+        c.orderModes.pickup += 1;
+        bucket.pickup += 1;
+      } else {
+        c.orderModes.delivery += 1;
+        bucket.delivery += 1;
+      }
 
-      if (d.payment_method === 'cash') c.paymentMethods.cash += 1;
-      else if (d.payment_method === 'split') c.paymentMethods.split += 1;
-      else c.paymentMethods.card += 1;
+      if (d.payment_method === 'cash') {
+        c.paymentMethods.cash += 1;
+        bucket.cash += 1;
+      } else if (d.payment_method === 'split') {
+        c.paymentMethods.split += 1;
+        bucket.split += 1;
+      } else {
+        c.paymentMethods.card += 1;
+        bucket.card += 1;
+      }
 
       const orderItems = Array.isArray(d.order_items?.items)
         ? d.order_items.items
@@ -295,6 +341,8 @@ export function createAnalyticsStore({ dataDir, siteUrl }) {
 
       c.ordersCount += 1;
       c.totalRevenue = Math.round((c.totalRevenue + orderTotal) * 100) / 100;
+      bucket.ordersCount += 1;
+      bucket.revenue = Math.round((bucket.revenue + orderTotal) * 100) / 100;
 
       if (d.order_mode !== 'pickup') {
         let area = String(d.location_area || '').trim();
@@ -479,7 +527,12 @@ export function createAnalyticsStore({ dataDir, siteUrl }) {
       const sentEntries = JSON.parse(logRaw);
       if (Array.isArray(sentEntries)) {
         const reminders = sentEntries.filter(
-          (e) => e && e.kind === 'recovery' && e.status === 'sent' && normalizePhone(e.phone)
+          (e) =>
+            e &&
+            e.kind === 'recovery' &&
+            e.status === 'sent' &&
+            normalizePhone(e.phone) &&
+            (state.resetAfterMs <= 0 || (Number(e.ts) || 0) >= state.resetAfterMs)
         );
         const orderHistory = state.orderHistoryByPhone || {};
         const usedOrders = new Set();
@@ -516,6 +569,7 @@ export function createAnalyticsStore({ dataDir, siteUrl }) {
     return {
       totalVisits: c.totalVisits,
       dailyVisits: c.dailyVisits,
+      dailyBuckets: c.dailyBuckets || {},
       menuOpens: c.menuOpens,
       cartOpens: c.cartOpens,
       totalAddToCart: c.totalAddToCart,
@@ -531,6 +585,7 @@ export function createAnalyticsStore({ dataDir, siteUrl }) {
       abandonedCarts: displayedAbandoned,
       funnel,
       recoveryStats,
+      resetAfterMs: state.resetAfterMs || 0,
       syncUpdatedAt: state.lastSyncMs || Date.now(),
       syncError: '',
       source: 'gateway-counters',
@@ -540,10 +595,13 @@ export function createAnalyticsStore({ dataDir, siteUrl }) {
 
   async function reset() {
     await ensureLoaded();
+    const keepGeo = state.geocodeCache || {};
     state = emptyState();
+    state.resetAfterMs = Date.now();
+    state.geocodeCache = keepGeo;
     hydrateSets();
     await saveNow();
-    return { ok: true };
+    return { ok: true, resetAfterMs: state.resetAfterMs };
   }
 
   return {
