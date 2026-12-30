@@ -176,7 +176,11 @@ export default function AdminDashboard({
 
   const loadAnalyticsFromServer = async (forceFull = false) => {
     setAnalyticsLoading(true);
-    const fresh = await fetchServerAnalytics({ forceFull });
+    const fresh = await fetchServerAnalytics({
+      forceFull,
+      gatewayUrl: whatsapp?.gatewayUrl || '',
+      gatewayToken: whatsapp?.gatewayToken || '',
+    });
     setAnalyticsData(fresh);
     setAnalyticsLoading(false);
   };
@@ -1849,7 +1853,10 @@ export default function AdminDashboard({
                         setConfirmResetStats(true);
                         return;
                       }
-                      const fresh = await resetServerAnalytics();
+                      const fresh = await resetServerAnalytics({
+                        gatewayUrl: whatsapp?.gatewayUrl || '',
+                        gatewayToken: whatsapp?.gatewayToken || '',
+                      });
                       setAnalyticsData(fresh);
                       setConfirmResetStats(false);
                     }}

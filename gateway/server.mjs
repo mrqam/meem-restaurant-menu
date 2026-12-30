@@ -1,0 +1,827 @@
+// WhatsApp gateway for Meem restaurant.
+// Links the restaurant WhatsApp number with a QR code (Baileys / WhatsApp Web),
+// keeps the session on this machine, and sends messages on its own.
+//
+// Two jobs run here, not in the dashboard:
+//   1. Cart reminders — reads abandoned carts from the site data and sends the reminder.
+//   2. Campaigns — the dashboard posts a list of messages, this process sends them.
+// So both keep working after the dashboard tab is closed.
+import http from 'node:http';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import QRCode from 'qrcode';
+import pino from 'pino';
+import makeWASocket, {
+  Browsers,
+  DisconnectReason,
+  fetchLatestBaileysVersion,
+  useMultiFileAuthState,
+} from 'baileys';
+import { createAnalyticsStore } from './analytics-store.mjs';
+
+const ROOT = path.dirname(fileURLToPath(import.meta.url));
+// On a hosted server DATA_DIR points at the permanent disk. Without it the files
+// sit next to this script, like on the restaurant computer.
+const DATA_DIR = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : ROOT;
+const AUTH_DIR = path.join(DATA_DIR, 'auth');
+const LOG_FILE = path.join(DATA_DIR, 'sent-log.json');
+// Optional password. When set, every route except /health needs it, so nobody who
+// finds the public address can send messages from the restaurant number.
+const GATEWAY_TOKEN = String(process.env.GATEWAY_TOKEN || '').trim();
+const HOST = process.env.HOST || '127.0.0.1';
+const PORT = Number(process.env.PORT) || 8787;
+// Minimum time between two outgoing messages. A burst is the fastest way to get banned.
+const SEND_GAP_MS = Number(process.env.SEND_GAP_MS) || 1800;
+// The published site (or the local dev server) that holds settings, carts and customers.
+const SITE_URL = String(process.env.SITE_URL || 'http://127.0.0.1:5199').replace(/\/+$/, '');
+const SCHEDULER_ON = String(process.env.SCHEDULER || '1') !== '0';
+const POLL_MINUTES = Math.max(1, Number(process.env.POLL_MINUTES) || 5);
+
+const logger = pino({ level: process.env.LOG_LEVEL || 'warn' });
+const analyticsStore = createAnalyticsStore({ dataDir: DATA_DIR, siteUrl: SITE_URL });
+
+const state = {
+  sock: null,
+  connected: false,
+  me: null,
+  qrRaw: '',
+  qrImage: '',
+  qrAt: 0,
+  lastError: '',
+  starting: false,
+  reconnectTimer: null,
+  lastSendAt: 0,
+  scheduler: {
+    enabled: SCHEDULER_ON,
+    siteUrl: SITE_URL,
+    lastRunAt: 0,
+    lastSent: 0,
+    lastError: '',
+    candidates: 0,
+    nextRunAt: 0,
+  },
+  jobs: new Map(),
+};
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function normalizePhone(raw) {
+  let digits = String(raw || '').replace(/[^\d]/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('00966')) digits = digits.slice(2);
+  if (digits.startsWith('00')) digits = digits.slice(2);
+  if (digits.startsWith('05') && digits.length === 10) digits = `966${digits.slice(1)}`;
+  else if (digits.startsWith('5') && digits.length === 9) digits = `966${digits}`;
+  if (digits.length < 10 || digits.length > 15) return '';
+  return digits;
+}
+
+// ─────────── Send log (survives a restart) ───────────
+
+let logCache = null;
+
+async function readLog() {
+  if (logCache) return logCache;
+  try {
+    const raw = await fs.readFile(LOG_FILE, 'utf8');
+    const parsed = JSON.parse(raw);
+    logCache = Array.isArray(parsed) ? parsed : [];
+  } catch {
+    logCache = [];
+  }
+  return logCache;
+}
+
+async function appendLog(entry) {
+  const list = await readLog();
+  const record = {
+    id: `gw-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    ts: Date.now(),
+    source: 'gateway',
+    ...entry,
+  };
+  logCache = [record, ...list].slice(0, 400);
+  try {
+    await fs.writeFile(LOG_FILE, JSON.stringify(logCache));
+  } catch {
+    // a broken log file must never stop a send
+  }
+  return record;
+}
+
+// ─────────── Site data ───────────
+
+// Records come newest first. stopBeforeMs ends the read early, so the 5-minute
+// poll never walks the whole history.
+async function fetchSiteCollection(name, { maxPages = 40, stopBeforeMs = 0 } = {}) {
+  const all = [];
+  let cursor = '';
+  for (let page = 0; page < maxPages; page += 1) {
+    const qs = cursor ? `?limit=100&cursor=${encodeURIComponent(cursor)}` : '?limit=100';
+    const res = await fetch(`${SITE_URL}/.herenow/data/${name}${qs}`, { cache: 'no-store' });
+    if (!res.ok) throw new Error(`site data ${name}: HTTP ${res.status}`);
+    const body = await res.json();
+    const batch = Array.isArray(body.records) ? body.records : [];
+    all.push(...batch);
+    if (!body.nextCursor || batch.length === 0) break;
+    if (stopBeforeMs > 0) {
+      const oldest = batch.reduce((min, rec) => {
+        const ts = Number(rec?.data?.ts) || (rec.createdAt ? new Date(rec.createdAt).getTime() : 0);
+        return ts > 0 && ts < min ? ts : min;
+      }, Infinity);
+      if (oldest < stopBeforeMs) break;
+    }
+    cursor = body.nextCursor;
+  }
+  return all;
+}
+
+const DEFAULT_TEMPLATES = {
+  recovery:
+    'أهلاً {{name}} 👋\nلاحظنا أنك تركت سلتك في مطعم ميم بدون إتمام الطلب.\n🛒 {{items}}\n💰 الإجمالي: {{total}} ﷼\n{{offer}}\nطلبك محفوظ، ونقدر نجهزه لك الآن.\nاطلب الآن: {{menuUrl}}',
+};
+
+const DEFAULT_SETTINGS = {
+  enabled: true,
+  mode: 'gateway',
+  recoveryEnabled: true,
+  recoveryDelayMinutes: 20,
+  recoveryCooldownHours: 24,
+  recoveryMaxPerRun: 10,
+  discountEnabled: false,
+  discountPercent: 10,
+  discountCode: '',
+  discountText: '',
+  templates: DEFAULT_TEMPLATES,
+};
+
+async function loadSettings() {
+  const records = await fetchSiteCollection('store_settings', { maxPages: 3 });
+  const main = records.find((r) => r?.data?.setting_key === 'main') || records[0];
+  const saved = main?.data?.whatsapp || {};
+  return {
+    ...DEFAULT_SETTINGS,
+    ...saved,
+    templates: { ...DEFAULT_TEMPLATES, ...(saved.templates || {}) },
+  };
+}
+
+// Same rules as the dashboard: a cart is abandoned only if the same session did not order.
+function buildAbandonedCarts(records) {
+  const ordered = [...records].reverse();
+  const abandoned = new Map();
+  const orderedSessions = new Set();
+  const lastOrderBySession = new Map();
+  const lastOrderByPhone = new Map();
+
+  for (const rec of ordered) {
+    const d = rec?.data || {};
+    const type = d.event_type;
+    const ts = Number(d.ts) || (rec.createdAt ? new Date(rec.createdAt).getTime() : Date.now());
+
+    if (type === 'cart_abandoned') {
+      const sid = String(d.session_id || rec.id);
+      if (orderedSessions.has(sid)) continue;
+      if ((Number(d.items_count) || 0) > 0) {
+        abandoned.set(sid, {
+          id: sid,
+          timestamp: ts,
+          itemsCount: Number(d.items_count) || 0,
+          total: Number(d.total) || 0,
+          itemsSummary: d.items_summary || '',
+          customerName: d.customer_name || '',
+          customerPhone: d.customer_phone || '',
+        });
+      }
+    } else if (type === 'order_completed') {
+      const sid = d.session_id ? String(d.session_id) : '';
+      const phone = normalizePhone(d.customer_phone);
+      if (sid) {
+        const last = lastOrderBySession.get(sid);
+        if (last && ts - last.ts <= 30 * 60 * 1000) continue;
+        lastOrderBySession.set(sid, { ts });
+        orderedSessions.add(sid);
+        abandoned.delete(sid);
+      }
+      if (phone) {
+        const total = Number(d.total) || 0;
+        const last = lastOrderByPhone.get(phone);
+        if (last && last.total === total && Math.abs(ts - last.ts) <= 5 * 60 * 1000) continue;
+        lastOrderByPhone.set(phone, { ts, total });
+        for (const [id, cart] of abandoned) {
+          if (normalizePhone(cart.customerPhone) === phone && cart.timestamp <= ts) {
+            abandoned.delete(id);
+          }
+        }
+      }
+    }
+  }
+  return [...abandoned.values()].sort((a, b) => b.timestamp - a.timestamp);
+}
+
+function renderMessage(template, vars = {}) {
+  return String(template || '')
+    .replace(/\{\{(\w+)\}\}/g, (_, key) => {
+      const value = vars[key];
+      return value === undefined || value === null ? '' : String(value);
+    })
+    .split('\n')
+    .map((line) => line.replace(/[ \t]+$/g, ''))
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+function buildDiscountLine(s) {
+  if (!s.discountEnabled) return '';
+  if (s.discountText && String(s.discountText).trim()) return String(s.discountText).trim();
+  const percent = Math.max(1, Math.min(90, Number(s.discountPercent) || 10));
+  const code = String(s.discountCode || '').trim();
+  return `🎁 خصم ${percent}٪ على طلبك القادم${code ? ` — كود: ${code}` : ''}`;
+}
+
+function buildRecoveryMessage(cart, s) {
+  return renderMessage(s.templates.recovery, {
+    restaurant: 'مطعم ميم',
+    menuUrl: SITE_URL,
+    name: cart?.customerName || 'عميلنا',
+    items: cart?.itemsSummary || '',
+    total: Math.round(Number(cart?.total) || 0),
+    offer: buildDiscountLine(s),
+  });
+}
+
+// A cart older than this is left alone. A late reminder annoys the customer.
+const CART_MAX_AGE_MS = 14 * 24 * 3600 * 1000;
+
+function pickCandidates(carts, settings, log) {
+  if (!settings.enabled || !settings.recoveryEnabled) return [];
+  const delayMs = Math.max(0, Number(settings.recoveryDelayMinutes) || 0) * 60 * 1000;
+  const cooldownMs = Math.max(1, Number(settings.recoveryCooldownHours) || 24) * 3600 * 1000;
+  const now = Date.now();
+  const contactedCartIds = new Set(
+    log.filter((e) => e.cartId && e.status !== 'failed').map((e) => String(e.cartId))
+  );
+  const lastByPhone = new Map();
+  for (const e of log) {
+    if (e.status === 'failed' || !e.phone) continue;
+    const ts = Number(e.ts) || 0;
+    if (!lastByPhone.has(e.phone) || ts > lastByPhone.get(e.phone)) lastByPhone.set(e.phone, ts);
+  }
+
+  return carts
+    .filter((cart) => normalizePhone(cart.customerPhone))
+    .filter((cart) => now - (Number(cart.timestamp) || 0) >= delayMs)
+    .filter((cart) => now - (Number(cart.timestamp) || 0) <= CART_MAX_AGE_MS)
+    .filter((cart) => !contactedCartIds.has(String(cart.id)))
+    .filter((cart) => {
+      const phone = normalizePhone(cart.customerPhone);
+      const last = lastByPhone.get(phone);
+      return !last || now - last >= cooldownMs;
+    });
+}
+
+// ─────────── WhatsApp socket ───────────
+
+async function clearAuth() {
+  try {
+    await fs.rm(AUTH_DIR, { recursive: true, force: true });
+  } catch {
+    // ignore
+  }
+}
+
+async function startSocket({ fresh = false } = {}) {
+  if (state.starting) return;
+  state.starting = true;
+  try {
+    if (fresh) await clearAuth();
+    const { state: authState, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
+    const version = await fetchLatestBaileysVersion()
+      .then((r) => r.version)
+      .catch(() => undefined);
+
+    const sock = makeWASocket({
+      auth: authState,
+      version,
+      logger,
+      browser: Browsers?.ubuntu ? Browsers.ubuntu('Meem Bot') : ['Meem Bot', 'Chrome', '1.0.0'],
+      syncFullHistory: false,
+      markOnlineOnConnect: false,
+      generateHighQualityLinkPreview: false,
+      connectTimeoutMs: 30000,
+      defaultQueryTimeoutMs: 60000,
+      keepAliveIntervalMs: 25000,
+    });
+
+    state.sock = sock;
+    sock.ev.on('creds.update', saveCreds);
+
+    sock.ev.on('connection.update', async (update) => {
+      const { connection, lastDisconnect, qr } = update;
+
+      if (qr) {
+        state.qrRaw = qr;
+        state.qrAt = Date.now();
+        try {
+          state.qrImage = await QRCode.toDataURL(qr, { margin: 1, width: 320 });
+        } catch {
+          state.qrImage = '';
+        }
+        console.log('[gateway] QR ready — open the dashboard WhatsApp tab and scan it');
+      }
+
+      if (connection === 'open') {
+        state.connected = true;
+        state.me = sock.user?.id || '';
+        state.qrRaw = '';
+        state.qrImage = '';
+        state.lastError = '';
+        console.log(`[gateway] connected as ${state.me}`);
+      }
+
+      if (connection === 'close') {
+        state.connected = false;
+        state.me = null;
+        const statusCode = lastDisconnect?.error?.output?.statusCode;
+        state.lastError = String(lastDisconnect?.error?.message || '').slice(0, 300);
+        console.log(`[gateway] connection closed (${statusCode || 'no code'})`);
+
+        if (statusCode === DisconnectReason.loggedOut || statusCode === 401) {
+          await clearAuth();
+          state.qrRaw = '';
+          state.qrImage = '';
+          console.log('[gateway] logged out — a new QR will appear in the dashboard');
+          // Show a new QR by itself. Nobody has to restart the gateway.
+          state.starting = false;
+          setTimeout(() => startSocket({ fresh: true }).catch(() => {}), 1500);
+          return;
+        }
+
+        clearTimeout(state.reconnectTimer);
+        state.reconnectTimer = setTimeout(() => {
+          state.starting = false;
+          startSocket().catch((err) => console.error('[gateway] restart failed', err));
+        }, 4000);
+        state.starting = false;
+        return;
+      }
+    });
+
+    // v7 needs an explicit connect().
+    if (typeof sock.connect === 'function') await sock.connect();
+  } catch (err) {
+    state.lastError = String(err?.message || err).slice(0, 300);
+    console.error('[gateway] start failed:', state.lastError);
+  } finally {
+    state.starting = false;
+  }
+}
+
+function json(res, status, body) {
+  const payload = JSON.stringify(body);
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Length': Buffer.byteLength(payload),
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
+    // Lets an https dashboard reach this local gateway.
+    'Access-Control-Allow-Private-Network': 'true',
+    'Cache-Control': 'no-store',
+  });
+  res.end(payload);
+}
+
+async function readJson(req) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > 2000000) throw new Error('body too large');
+    chunks.push(chunk);
+  }
+  if (chunks.length === 0) return {};
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  } catch {
+    throw new Error('bad json');
+  }
+}
+
+async function waitForSocket(timeoutMs = 8000) {
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    if (state.sock && state.connected) return state.sock;
+    await sleep(250);
+  }
+  return null;
+}
+
+// One send at a time, so a reminder and a campaign never run together.
+let sendChain = Promise.resolve();
+function withSendLock(task) {
+  const run = sendChain.then(task, task);
+  sendChain = run.catch(() => {});
+  return run;
+}
+
+async function sendText(payload) {
+  return withSendLock(() => doSendText(payload));
+}
+
+async function doSendText({ to, message }) {
+  const phone = normalizePhone(to);
+  if (!phone) return { status: 400, body: { ok: false, error: 'invalid_phone' } };
+  if (!String(message || '').trim()) return { status: 400, body: { ok: false, error: 'empty_message' } };
+
+  const sock = await waitForSocket(3000);
+  if (!sock) {
+    return {
+      status: 409,
+      body: {
+        ok: false,
+        error: 'not_connected',
+        hint: 'Open the dashboard WhatsApp tab and scan the QR code first.',
+      },
+    };
+  }
+
+  const jid = `${phone}@s.whatsapp.net`;
+  try {
+    // A number that is not on WhatsApp would fail silently, so check first.
+    const check = await sock.onWhatsApp(jid).catch(() => null);
+    if (Array.isArray(check) && check.length > 0 && check[0]?.exists === false) {
+      return { status: 404, body: { ok: false, error: 'not_on_whatsapp' } };
+    }
+
+    const gap = SEND_GAP_MS - (Date.now() - state.lastSendAt);
+    if (gap > 0) await sleep(gap);
+
+    const sent = await sock.sendMessage(jid, { text: String(message) });
+    state.lastSendAt = Date.now();
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        id: sent?.key?.id || '',
+        phone,
+        at: state.lastSendAt,
+      },
+    };
+  } catch (err) {
+    const msg = String(err?.message || err);
+    state.lastError = msg.slice(0, 300);
+    if (/not registered|not on whatsapp/i.test(msg)) {
+      return { status: 404, body: { ok: false, error: 'not_on_whatsapp', message: msg } };
+    }
+    return { status: 502, body: { ok: false, error: 'send_failed', message: msg.slice(0, 300) } };
+  }
+}
+
+// ─────────── Cart reminders (runs on its own timer) ───────────
+
+let schedulerTimer = null;
+let schedulerBusy = false;
+
+async function runReminders() {
+  if (!SCHEDULER_ON || schedulerBusy) return { sent: 0, skipped: 'busy' };
+  schedulerBusy = true;
+  const info = state.scheduler;
+  info.lastRunAt = Date.now();
+  info.lastSent = 0;
+  info.lastError = '';
+  try {
+    if (!state.connected) {
+      info.candidates = 0;
+      return { sent: 0, skipped: 'not_connected' };
+    }
+    const settings = await loadSettings();
+    if (!settings.enabled || !settings.recoveryEnabled || settings.mode === 'manual') {
+      info.candidates = 0;
+      return { sent: 0, skipped: 'disabled' };
+    }
+    const records = await fetchSiteCollection('analytics_events', {
+      stopBeforeMs: Date.now() - CART_MAX_AGE_MS,
+    });
+    const carts = buildAbandonedCarts(records);
+    const candidates = pickCandidates(carts, settings, await readLog());
+    info.candidates = candidates.length;
+    const limit = Math.max(1, Number(settings.recoveryMaxPerRun) || 10);
+    let sent = 0;
+
+    for (const cart of candidates.slice(0, limit)) {
+      const message = buildRecoveryMessage(cart, settings);
+      const result = await sendText({ to: cart.customerPhone, message });
+      const ok = result.status === 200;
+      await appendLog({
+        kind: 'recovery',
+        phone: normalizePhone(cart.customerPhone),
+        name: cart.customerName || '',
+        message,
+        status: ok ? 'sent' : 'failed',
+        error: ok ? '' : result.body?.error || '',
+        cartId: String(cart.id || ''),
+      });
+      if (!ok) {
+        info.lastError = String(result.body?.error || 'send_failed');
+        break;
+      }
+      sent += 1;
+      await sleep(2500 + Math.floor(Math.random() * 900));
+    }
+    info.lastSent = sent;
+    if (sent > 0) console.log(`[gateway] sent ${sent} cart reminder(s)`);
+    return { sent };
+  } catch (err) {
+    info.lastError = String(err?.message || err).slice(0, 300);
+    console.error('[gateway] reminder run failed:', info.lastError);
+    return { sent: 0, error: info.lastError };
+  } finally {
+    schedulerBusy = false;
+    info.nextRunAt = Date.now() + POLL_MINUTES * 60 * 1000;
+  }
+}
+
+function startScheduler() {
+  if (!SCHEDULER_ON) {
+    console.log('[gateway] automatic reminders are off (SCHEDULER=0)');
+    return;
+  }
+  const tick = async () => {
+    await runReminders();
+    clearTimeout(schedulerTimer);
+    schedulerTimer = setTimeout(tick, POLL_MINUTES * 60 * 1000);
+  };
+  // Wait a little after start, so the socket and the QR flow settle first.
+  schedulerTimer = setTimeout(tick, 20000);
+  console.log(`[gateway] automatic reminders on — every ${POLL_MINUTES} min from ${SITE_URL}`);
+}
+
+// ─────────── Campaign jobs (dashboard can close right after it starts) ───────────
+
+const MAX_JOB_ITEMS = 2000;
+
+function trimJobs() {
+  const list = [...state.jobs.values()].sort((a, b) => b.createdAt - a.createdAt);
+  for (const job of list.slice(20)) state.jobs.delete(job.id);
+}
+
+async function runJob(job) {
+  for (const item of job.items) {
+    if (job.canceled) {
+      job.stopped = true;
+      job.error = 'canceled';
+      break;
+    }
+    const result = await sendText({ to: item.to, message: item.message });
+    const ok = result.status === 200;
+    item.ok = ok;
+    item.error = ok ? '' : result.body?.error || 'send_failed';
+    if (ok) {
+      job.sent += 1;
+      job.failuresInRow = 0;
+    } else {
+      job.failed += 1;
+      job.failuresInRow += 1;
+    }
+    await appendLog({
+      kind: 'campaign',
+      phone: normalizePhone(item.to),
+      name: item.name || '',
+      message: item.message,
+      status: ok ? 'sent' : 'failed',
+      error: item.error,
+      jobId: job.id,
+    });
+
+    if (!ok && (item.error === 'gateway_offline' || item.error === 'not_connected')) {
+      job.stopped = true;
+      job.error = item.error;
+      break;
+    }
+    if (job.failuresInRow >= 3) {
+      job.stopped = true;
+      job.error = 'too_many_failures';
+      break;
+    }
+    await sleep(job.gapMs + Math.floor(Math.random() * 900));
+  }
+  job.done = true;
+  job.finishedAt = Date.now();
+  console.log(`[gateway] campaign ${job.id} finished — sent ${job.sent}, failed ${job.failed}`);
+}
+
+function jobSummary(job) {
+  return {
+    id: job.id,
+    total: job.items.length,
+    done: job.sent + job.failed,
+    sent: job.sent,
+    failed: job.failed,
+    finished: Boolean(job.done),
+    stopped: Boolean(job.stopped),
+    error: job.error || '',
+    createdAt: job.createdAt,
+    finishedAt: job.finishedAt || 0,
+    messages: job.items.map((i) => ({
+      name: i.name || '',
+      phone: normalizePhone(i.to),
+      ok: Boolean(i.ok),
+      error: i.error || '',
+    })),
+  };
+}
+
+// ─────────── HTTP ───────────
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204, {
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Headers': 'Content-Type,x-gateway-token',
+      'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
+      'Access-Control-Allow-Private-Network': 'true',
+    });
+    res.end();
+    return;
+  }
+
+  try {
+    // Hosting health check. It answers before the token check on purpose.
+    if (req.method === 'GET' && url.pathname === '/health') {
+      return json(res, 200, { ok: true, connected: Boolean(state.connected) });
+    }
+
+    // Fast real-time counter ingest (open for storefront customer events).
+    if (req.method === 'POST' && url.pathname === '/analytics/event') {
+      const body = await readJson(req);
+      const result = await analyticsStore.ingestEvent(body);
+      return json(res, 200, result);
+    }
+
+    if (GATEWAY_TOKEN) {
+      const given = String(req.headers['x-gateway-token'] || url.searchParams.get('token') || '');
+      if (given !== GATEWAY_TOKEN) return json(res, 401, { ok: false, error: 'unauthorized' });
+    }
+
+    // Fast pre-computed analytics snapshot (incremental counters, < 300ms).
+    if (req.method === 'GET' && url.pathname === '/analytics') {
+      if (url.searchParams.get('sync') === '1') {
+        await analyticsStore.syncFromHereNow();
+      }
+      const snapshot = await analyticsStore.getSnapshot();
+      return json(res, 200, { ok: true, data: snapshot });
+    }
+
+    if (req.method === 'POST' && url.pathname === '/analytics/reset') {
+      const result = await analyticsStore.reset();
+      return json(res, 200, result);
+    }
+
+    if (req.method === 'GET' && (url.pathname === '/status' || url.pathname === '/')) {
+      // The message text is left out: the dashboard log only shows who, when and what happened.
+      const recent = (await readLog())
+        .slice(0, 60)
+        .map(({ message, ...rest }) => rest);
+      return json(res, 200, {
+        ok: true,
+        connected: state.connected,
+        me: state.me,
+        qr: state.connected ? '' : state.qrImage,
+        qrRaw: state.connected ? '' : state.qrRaw,
+        qrAt: state.qrAt,
+        lastError: state.lastError,
+        lastSendAt: state.lastSendAt,
+        scheduler: { ...state.scheduler },
+        recent,
+      });
+    }
+
+    if (req.method === 'POST' && url.pathname === '/send') {
+      const body = await readJson(req);
+      const result = await sendText(body);
+      return json(res, result.status, result.body);
+    }
+
+    // Reminders on demand, for the "run now" button.
+    if (req.method === 'POST' && url.pathname === '/reminders/run') {
+      const result = await runReminders();
+      return json(res, 200, { ok: true, ...result });
+    }
+
+    if (req.method === 'POST' && url.pathname === '/campaign') {
+      const body = await readJson(req);
+      const rawItems = Array.isArray(body.items) ? body.items : [];
+      const items = rawItems
+        .slice(0, MAX_JOB_ITEMS)
+        .map((item) => ({
+          to: String(item?.to || ''),
+          name: String(item?.name || ''),
+          message: String(item?.message || ''),
+          ok: false,
+          error: '',
+        }))
+        .filter((item) => normalizePhone(item.to) && item.message.trim());
+      if (items.length === 0) return json(res, 400, { ok: false, error: 'empty_campaign' });
+      if (!state.connected) return json(res, 409, { ok: false, error: 'not_connected' });
+
+      const job = {
+        id: `job-${Date.now()}`,
+        items,
+        gapMs: Math.max(1500, Number(body.gapMs) || 2600),
+        sent: 0,
+        failed: 0,
+        failuresInRow: 0,
+        done: false,
+        stopped: false,
+        canceled: false,
+        error: '',
+        createdAt: Date.now(),
+      };
+      state.jobs.set(job.id, job);
+      trimJobs();
+      runJob(job).catch((err) => {
+        job.done = true;
+        job.stopped = true;
+        job.error = String(err?.message || err).slice(0, 200);
+      });
+      return json(res, 200, { ok: true, id: job.id, total: items.length });
+    }
+
+    if (req.method === 'GET' && url.pathname.startsWith('/campaign/')) {
+      const id = decodeURIComponent(url.pathname.slice('/campaign/'.length));
+      const job = state.jobs.get(id);
+      if (!job) return json(res, 404, { ok: false, error: 'unknown_job' });
+      return json(res, 200, { ok: true, job: jobSummary(job) });
+    }
+
+    if (req.method === 'POST' && url.pathname.startsWith('/campaign/')) {
+      const id = decodeURIComponent(url.pathname.slice('/campaign/'.length)).replace(/\/cancel$/, '');
+      const job = state.jobs.get(id);
+      if (!job) return json(res, 404, { ok: false, error: 'unknown_job' });
+      job.canceled = true;
+      return json(res, 200, { ok: true });
+    }
+
+    if (req.method === 'GET' && url.pathname === '/log') {
+      const log = await readLog();
+      return json(res, 200, { ok: true, entries: log.slice(0, 200) });
+    }
+
+    if (req.method === 'POST' && url.pathname === '/logout') {
+      try {
+        await state.sock?.logout?.();
+      } catch {
+        // ignore
+      }
+      await clearAuth();
+      state.connected = false;
+      state.me = null;
+      state.qrRaw = '';
+      state.qrImage = '';
+      state.sock = null;
+      setTimeout(() => startSocket({ fresh: true }).catch(() => {}), 500);
+      return json(res, 200, { ok: true });
+    }
+
+    return json(res, 404, { ok: false, error: 'not_found' });
+  } catch (err) {
+    return json(res, 400, { ok: false, error: 'bad_request', message: String(err?.message || err) });
+  }
+});
+
+await fs.mkdir(AUTH_DIR, { recursive: true }).catch(() => {});
+
+server.listen(PORT, HOST, () => {
+  console.log(`[gateway] listening on http://${HOST}:${PORT}`);
+  console.log(`[gateway] data folder: ${DATA_DIR}`);
+  if (GATEWAY_TOKEN) console.log('[gateway] token check is on');
+  console.log('[gateway] open the restaurant dashboard > WhatsApp tab to scan the QR code');
+  startSocket().catch((err) => console.error('[gateway] failed to start', err));
+  startScheduler();
+  // Initial backfill / incremental sync for analytics counters
+  analyticsStore.syncFromHereNow().then((r) => {
+    console.log('[analytics] initial sync:', JSON.stringify(r));
+  }).catch(() => {});
+  setInterval(() => {
+    analyticsStore.syncFromHereNow().catch(() => {});
+  }, Math.max(2, POLL_MINUTES) * 60 * 1000).unref?.();
+});
+
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  process.on(signal, () => {
+    console.log(`\n[gateway] ${signal} received, closing`);
+    clearTimeout(schedulerTimer);
+    try {
+      state.sock?.end?.(undefined);
+    } catch {
+      // ignore
+    }
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 3000);
+  });
+}

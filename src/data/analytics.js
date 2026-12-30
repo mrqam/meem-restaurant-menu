@@ -627,8 +627,49 @@ function parseCoordsFromRecord(d) {
   return null;
 }
 
-export async function fetchServerAnalytics({ forceFull = false } = {}) {
-  // Fast path: load the pre-computed snapshot (1 request, < 300ms)
+async function fetchGatewayAnalytics({ gatewayUrl, gatewayToken, sync = true }) {
+  const base = String(gatewayUrl || '').trim().replace(/\/+$/, '');
+  if (!base) return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 9000);
+  try {
+    const res = await fetch(`${base}/analytics${sync ? '?sync=1' : ''}`, {
+      headers: gatewayToken ? { 'x-gateway-token': String(gatewayToken).trim() } : {},
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    if (!res.ok) return null;
+    const json = await res.json().catch(() => null);
+    if (!json?.ok || !json?.data) return null;
+    return json.data;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function fetchServerAnalytics({
+  forceFull = false,
+  gatewayUrl = '',
+  gatewayToken = '',
+} = {}) {
+  // Fastest path: read incremental pre-computed counters from the 24/7 cloud server (< 400ms)
+  if (gatewayUrl) {
+    const gwData = await fetchGatewayAnalytics({ gatewayUrl, gatewayToken, sync: true });
+    if (gwData) {
+      const merged = {
+        ...createEmptyAnalytics(),
+        ...gwData,
+        syncError: '',
+        syncUpdatedAt: Number(gwData.syncUpdatedAt) || Date.now(),
+      };
+      saveAnalytics(merged);
+      return merged;
+    }
+  }
+
+  // Fallback fast path: load the pre-computed snapshot from here.now (1 request, < 300ms)
   if (!forceFull) {
     const summary = await fetchAnalyticsSummary();
     if (summary?.snapshot && Date.now() - summary.updatedMs < 10 * 60 * 1000) {
@@ -690,8 +731,15 @@ export async function fetchServerAnalytics({ forceFull = false } = {}) {
   }
 }
 
-export async function resetServerAnalytics() {
+export async function resetServerAnalytics({ gatewayUrl = '', gatewayToken = '' } = {}) {
   const empty = resetAnalytics();
+  const base = String(gatewayUrl || '').trim().replace(/\/+$/, '');
+  if (base) {
+    fetch(`${base}/analytics/reset`, {
+      method: 'POST',
+      headers: gatewayToken ? { 'x-gateway-token': String(gatewayToken).trim() } : {},
+    }).catch(() => {});
+  }
   try {
     const { records } = await fetchAllAnalyticsRecords(200);
     for (let i = 0; i < records.length; i += 5) {
