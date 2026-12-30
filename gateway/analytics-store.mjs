@@ -4,7 +4,7 @@ import path from 'node:path';
 const MAX_ORDER_LOG = 100;
 const MAX_ABANDONED_LOG = 100;
 const MAX_ABANDONED_AGE_MS = 14 * 24 * 60 * 60 * 1000;
-const MAX_DAILY_DAYS = 90;
+const MAX_DAILY_DAYS = 730; // Keep 2 years of daily buckets for full monthly comparisons
 const MAX_SEEN_IDS = 60000;
 
 function normalizePhone(raw) {

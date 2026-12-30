@@ -158,7 +158,9 @@ export default function AdminDashboard({
   const [confirmReset, setConfirmReset] = useState(false);
   const [analyticsData, setAnalyticsData] = useState(() => getAnalytics());
   const [analyticsLoading, setAnalyticsLoading] = useState(false);
-  const [analyticsPeriod, setAnalyticsPeriod] = useState('all'); // 'today' | '7d' | '30d' | 'all'
+  const [analyticsPeriod, setAnalyticsPeriod] = useState('all'); // 'today' | '7d' | '30d' | 'all' | 'custom'
+  const [customFrom, setCustomFrom] = useState(() => new Date().toISOString().slice(0, 10));
+  const [customTo, setCustomTo] = useState(() => new Date().toISOString().slice(0, 10));
   const [confirmResetStats, setConfirmResetStats] = useState(false);
 
   const [customersList, setCustomersList] = useState([]);
@@ -1806,6 +1808,11 @@ export default function AdminDashboard({
           const cutoffDays =
             analyticsPeriod === 'today' ? 1 : analyticsPeriod === '7d' ? 7 : analyticsPeriod === '30d' ? 30 : 0;
           const allowedDayKey = (k) => {
+            if (analyticsPeriod === 'custom') {
+              if (customFrom && k < customFrom) return false;
+              if (customTo && k > customTo) return false;
+              return true;
+            }
             if (cutoffDays === 0) return true;
             if (cutoffDays === 1) return k === todayKey;
             const diffMs = new Date(`${todayKey}T00:00:00Z`).getTime() - new Date(`${k}T00:00:00Z`).getTime();
@@ -1815,6 +1822,41 @@ export default function AdminDashboard({
           const filteredDayEntries = Object.entries(bucketsObj)
             .filter(([k]) => allowedDayKey(k))
             .sort(([a], [b]) => (a < b ? 1 : -1));
+
+          // Monthly aggregation across all stored daily buckets for month-over-month comparison
+          const ARABIC_MONTHS = [
+            'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو',
+            'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر',
+          ];
+          const EN_MONTHS = [
+            'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+            'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+          ];
+          const formatMonthLabel = (ym) => {
+            const [y, m] = String(ym).split('-');
+            const idx = Math.max(0, Math.min(11, Number(m) - 1));
+            return isAr ? `${ARABIC_MONTHS[idx]} ${y}` : `${EN_MONTHS[idx]} ${y}`;
+          };
+          const monthlyMap = {};
+          for (const [dayKey, b] of Object.entries(bucketsObj)) {
+            const ym = String(dayKey).slice(0, 7);
+            if (!/^\d{4}-\d{2}$/.test(ym)) continue;
+            if (!monthlyMap[ym]) {
+              monthlyMap[ym] = {
+                month: ym,
+                visits: 0,
+                ordersCount: 0,
+                abandonedCount: 0,
+                revenue: 0,
+              };
+            }
+            monthlyMap[ym].visits += Number(b?.visits) || 0;
+            monthlyMap[ym].ordersCount += Number(b?.ordersCount) || 0;
+            monthlyMap[ym].abandonedCount += Number(b?.abandonedCount) || 0;
+            monthlyMap[ym].revenue = Math.round((monthlyMap[ym].revenue + (Number(b?.revenue) || 0)) * 100) / 100;
+          }
+          const monthlyEntries = Object.values(monthlyMap).sort((a, b) => (a.month < b.month ? 1 : -1));
+          const maxMonthRevenue = Math.max(1, ...monthlyEntries.map((m) => m.revenue || 0));
 
           const useFilteredBuckets = analyticsPeriod !== 'all';
           const bucketSum = filteredDayEntries.reduce(
@@ -1954,26 +1996,52 @@ export default function AdminDashboard({
               )}
 
               {/* Time Period Filter Pills */}
-              <div className="flex flex-wrap items-center gap-2">
-                {[
-                  { id: 'today', label: isAr ? 'اليوم' : 'Today' },
-                  { id: '7d', label: isAr ? 'آخر 7 أيام' : 'Last 7 Days' },
-                  { id: '30d', label: isAr ? 'آخر 30 يوماً' : 'Last 30 Days' },
-                  { id: 'all', label: isAr ? 'الكل' : 'All Time' },
-                ].map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => setAnalyticsPeriod(p.id)}
-                    className={`px-3.5 py-2 rounded-xl text-xs font-black border transition-all ${
-                      analyticsPeriod === p.id
-                        ? 'bg-meem-950 text-gold-400 border-meem-950 shadow-sm'
-                        : 'bg-white text-meem-700 border-meem-200 hover:border-meem-400'
-                    }`}
-                  >
-                    {p.label}
-                  </button>
-                ))}
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  {[
+                    { id: 'today', label: isAr ? 'اليوم' : 'Today' },
+                    { id: '7d', label: isAr ? 'آخر 7 أيام' : 'Last 7 Days' },
+                    { id: '30d', label: isAr ? 'آخر 30 يوماً' : 'Last 30 Days' },
+                    { id: 'all', label: isAr ? 'الكل' : 'All Time' },
+                    { id: 'custom', label: isAr ? 'فترة مخصصة' : 'Custom' },
+                  ].map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => setAnalyticsPeriod(p.id)}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-black border transition-all ${
+                        analyticsPeriod === p.id
+                          ? 'bg-meem-950 text-gold-400 border-meem-950 shadow-sm'
+                          : 'bg-white text-meem-700 border-meem-200 hover:border-meem-400'
+                      }`}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+
+                {analyticsPeriod === 'custom' && (
+                  <div className="flex flex-wrap items-center gap-2.5 p-3 rounded-2xl bg-meem-50 border border-meem-200">
+                    <label className="flex items-center gap-2 text-xs font-black text-meem-700">
+                      <span>{isAr ? 'من:' : 'From:'}</span>
+                      <input
+                        type="date"
+                        value={customFrom}
+                        onChange={(e) => setCustomFrom(e.target.value)}
+                        className="px-2.5 py-1.5 rounded-xl bg-white border border-meem-200 text-xs font-bold text-meem-950 focus:outline-none focus:border-gold-500"
+                      />
+                    </label>
+                    <label className="flex items-center gap-2 text-xs font-black text-meem-700">
+                      <span>{isAr ? 'إلى:' : 'To:'}</span>
+                      <input
+                        type="date"
+                        value={customTo}
+                        onChange={(e) => setCustomTo(e.target.value)}
+                        className="px-2.5 py-1.5 rounded-xl bg-white border border-meem-200 text-xs font-bold text-meem-950 focus:outline-none focus:border-gold-500"
+                      />
+                    </label>
+                  </div>
+                )}
               </div>
 
               {/* 4 KPI Cards */}
@@ -2019,6 +2087,54 @@ export default function AdminDashboard({
                     {isAr ? `متوسط الطلب: ${displayAvgOrder} ﷼` : `Avg order: ${displayAvgOrder} SAR`}
                   </span>
                 </div>
+              </div>
+
+              {/* Monthly Performance Comparison Report */}
+              <div className="bg-white rounded-2xl border border-meem-200 p-4 space-y-3 shadow-sm">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="font-black text-sm text-meem-950">
+                    {isAr ? 'تقرير الأداء الشهري ومقارنة الشهور' : 'Monthly Performance Comparison'}
+                  </h3>
+                  <span className="text-[10px] font-bold text-meem-400">
+                    {monthlyEntries.length} {isAr ? 'شهور' : 'months'}
+                  </span>
+                </div>
+                {monthlyEntries.length === 0 ? (
+                  <p className="text-xs font-bold text-meem-500 py-4 text-center">
+                    {isAr
+                      ? 'ستظهر مقارنة الشهور تلقائياً بمجرد وصول زيارات وطلبات جديدة.'
+                      : 'Monthly comparison will appear automatically as new orders arrive.'}
+                  </p>
+                ) : (
+                  <div className="space-y-2.5">
+                    {monthlyEntries.map((m) => {
+                      const pct = Math.max(4, Math.round(((m.revenue || 0) / maxMonthRevenue) * 100));
+                      const mAvg = m.ordersCount > 0 ? Math.round(m.revenue / m.ordersCount) : 0;
+                      return (
+                        <div
+                          key={m.month}
+                          className="p-3 rounded-xl bg-meem-50 border border-meem-200 space-y-1.5"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <span className="font-black text-meem-950">{formatMonthLabel(m.month)}</span>
+                            <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
+                              <span className="text-meem-600">{m.visits} {isAr ? 'زيارة' : 'visits'}</span>
+                              <span className="text-emerald-700 font-black">{m.ordersCount} {isAr ? 'طلب' : 'orders'}</span>
+                              <span className="text-amber-700">{m.abandonedCount} {isAr ? 'متروكة' : 'abandoned'}</span>
+                              <span className="text-meem-950 font-black">{m.revenue} ﷼</span>
+                              <span className="text-meem-500 text-[10px]">
+                                ({isAr ? `متوسط: ${mAvg} ﷼` : `Avg: ${mAvg}`})
+                              </span>
+                            </div>
+                          </div>
+                          <div className="w-full h-2 rounded-full bg-meem-200 overflow-hidden">
+                            <div className="h-full bg-gold-500 rounded-full" style={{ width: `${pct}%` }} />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               {/* Daily Performance Breakdown */}
