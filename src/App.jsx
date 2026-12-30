@@ -28,6 +28,12 @@ import {
   trackOrderCompleted,
 } from './data/analytics';
 import { mergeWhatsAppSettings } from './data/whatsapp';
+import CustomerAccountDialog from './components/CustomerAccountDialog';
+import {
+  readCustomerProfile,
+  saveCustomerProfile,
+  appendMyOrder,
+} from './data/customerProfile';
 import {
   fetchSiteConfig,
   syncSettingsToSiteData,
@@ -64,16 +70,24 @@ export default function App() {
   const [deliveryLocation, setDeliveryLocation] = useState(() => {
     try {
       const saved = sessionStorage.getItem(LOCATION_STORAGE_KEY);
-      return saved
-        ? JSON.parse(saved)
-        : { lat: null, lng: null, mapsUrl: '', address: '', neighborhood: '', accuracy: null };
+      if (saved) return JSON.parse(saved);
     } catch {
-      return { lat: null, lng: null, mapsUrl: '', address: '', neighborhood: '', accuracy: null };
+      // ignore
     }
+    const prof = readCustomerProfile();
+    return {
+      lat: prof.lat ?? null,
+      lng: prof.lng ?? null,
+      mapsUrl: prof.mapsUrl || '',
+      address: prof.address || '',
+      neighborhood: prof.neighborhood || '',
+      accuracy: null,
+    };
   });
   const [isBranchModalOpen, setIsBranchModalOpen] = useState(false);
   const [isMobileNavOpen, setIsMobileNavOpen] = useState(false);
   const [isCartOpen, setIsCartOpen] = useState(false);
+  const [accountModal, setAccountModal] = useState({ open: false, tab: 'profile' });
   const [toastText, setToastText] = useState('');
   const [cart, setCart] = useState(() => {
     try {
@@ -352,6 +366,7 @@ export default function App() {
           onOpenMobileNav={() => setIsMobileNavOpen(true)}
           cartCount={cartCount}
           onOpenCart={handleOpenCart}
+          onOpenAccount={(tab = 'profile') => setAccountModal({ open: true, tab })}
         />
       ) : (
         <OrderMenuView
@@ -370,6 +385,7 @@ export default function App() {
           onBackHome={handleBackHome}
           cartCount={cartCount}
           onOpenCart={handleOpenCart}
+          onOpenAccount={(tab = 'profile') => setAccountModal({ open: true, tab })}
         />
       )}
 
@@ -469,6 +485,18 @@ export default function App() {
           // One cart = one order. Clear it so a second click cannot record it again.
           orderSentAtRef.current = Date.now();
           trackOrderCompleted(payload);
+          appendMyOrder(payload);
+          saveCustomerProfile({
+            name: payload?.customerName || '',
+            phone: payload?.customerPhone || '',
+            neighborhood: payload?.deliveryLocation?.neighborhood || '',
+            address: payload?.deliveryLocation?.address || '',
+            lat: payload?.deliveryLocation?.lat ?? null,
+            lng: payload?.deliveryLocation?.lng ?? null,
+            mapsUrl: payload?.deliveryLocation?.mapsUrl || '',
+            orderMode: payload?.orderMode || 'delivery',
+            paymentMethod: payload?.paymentMethod || 'card',
+          });
           setCart([]);
           setIsCartOpen(false);
         }}
@@ -483,6 +511,28 @@ export default function App() {
             trackCartAbandoned(cart);
           }
           setIsCartOpen(false);
+        }}
+      />
+
+      <CustomerAccountDialog
+        open={accountModal.open}
+        initialTab={accountModal.tab}
+        isAr={isAr}
+        onClose={() => setAccountModal((prev) => ({ ...prev, open: false }))}
+        onOpenLocationPicker={() => setIsBranchModalOpen(true)}
+        onProfileUpdated={(updated) => {
+          if (updated) {
+            setDeliveryLocation((prev) => ({
+              ...(prev || {}),
+              address: updated.address || prev?.address || '',
+              neighborhood: updated.neighborhood || prev?.neighborhood || '',
+            }));
+          }
+        }}
+        onReorder={(itemsToAdd) => {
+          itemsToAdd.forEach((entry) => commitAddToCart(entry));
+          setAccountModal({ open: false, tab: 'orders' });
+          setIsCartOpen(true);
         }}
       />
     </div>

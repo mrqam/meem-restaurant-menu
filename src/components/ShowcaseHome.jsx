@@ -8,6 +8,7 @@ import {
   ExternalLink,
   Plus,
   ShoppingBag,
+  User,
   Sparkles,
   Pizza,
   Flame,
@@ -117,6 +118,7 @@ export default function ShowcaseHome({
   onOpenMobileNav,
   cartCount = 0,
   onOpenCart,
+  onOpenAccount,
 }) {
   const ui = { ...DEFAULT_APPEARANCE, ...(appearance || {}) };
   const cardRadiusClass =
@@ -220,6 +222,14 @@ export default function ShowcaseHome({
               {isAr ? 'EN' : 'عربي'}
             </button>
 
+            <button
+              type="button"
+              onClick={() => onOpenAccount?.('profile')}
+              aria-label={isAr ? 'حسابي وطلباتي' : 'My Account & Orders'}
+              className="w-10 h-10 rounded-xl bg-white/10 text-white border border-white/15 flex items-center justify-center hover:bg-white/20 transition-all"
+            >
+              <User className="w-5 h-5" />
+            </button>
             <button
               type="button"
               onClick={onOpenCart}

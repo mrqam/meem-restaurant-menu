@@ -6,6 +6,7 @@ import {
   X,
   Store,
   ShoppingBag,
+  User,
   Plus,
   MapPin,
   MessageCircle,
@@ -30,6 +31,7 @@ export default function OrderMenuView({
   onBackHome,
   cartCount = 0,
   onOpenCart,
+  onOpenAccount,
 }) {
   const ui = { ...DEFAULT_APPEARANCE, ...(appearance || {}) };
   const isGridLayout = ui.menuLayout === 'grid';
@@ -165,6 +167,14 @@ export default function OrderMenuView({
             </span>
           </button>
 
+          <button
+            type="button"
+            onClick={() => onOpenAccount?.('profile')}
+            aria-label={isAr ? 'حسابي وطلباتي' : 'My Account & Orders'}
+            className="w-11 h-11 rounded-xl bg-white/10 text-white border border-white/15 flex items-center justify-center flex-shrink-0 hover:bg-white/20 transition-all"
+          >
+            <User className="w-5 h-5" />
+          </button>
           <button
             type="button"
             onClick={onOpenCart}
