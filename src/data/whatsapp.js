@@ -13,7 +13,7 @@ export const DEFAULT_WHATSAPP_SETTINGS = {
   gatewayToken: '',
   recoveryEnabled: true,
   recoveryDelayMinutes: 20,
-  recoveryCooldownHours: 24,
+  recoveryCooldownHours: 168, // 1 full week (7 days)
   recoveryMaxPerRun: 10,
   discountEnabled: false,
   discountPercent: 10,

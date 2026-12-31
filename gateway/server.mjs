@@ -151,7 +151,7 @@ const DEFAULT_SETTINGS = {
   mode: 'gateway',
   recoveryEnabled: true,
   recoveryDelayMinutes: 20,
-  recoveryCooldownHours: 24,
+  recoveryCooldownHours: 168, // 1 full week (7 days) before re-reminding
   recoveryMaxPerRun: 10,
   discountEnabled: false,
   discountPercent: 10,
@@ -184,6 +184,112 @@ async function getSettingsCached(maxAgeMs = 60000) {
 
 const lastAutoReplyByJid = new Map();
 const lastOrderReplyByJid = new Map();
+const botSentIds = new Set();
+
+const CHAT_ACTIVITY_FILE = path.join(DATA_DIR, 'chat-activity.json');
+let chatActivityLoaded = false;
+let chatActivitySaveTimer = null;
+let chatActivity = {
+  lastChatByPhone: {}, // normalized phone -> last human message timestamp (ms)
+  lidToPhone: {}, // lid digits -> normalized phone
+};
+
+async function loadChatActivity() {
+  if (chatActivityLoaded) return chatActivity;
+  chatActivityLoaded = true;
+  try {
+    const raw = await fs.readFile(CHAT_ACTIVITY_FILE, 'utf8');
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object') {
+      chatActivity = {
+        lastChatByPhone: parsed.lastChatByPhone || {},
+        lidToPhone: parsed.lidToPhone || {},
+      };
+    }
+  } catch {
+    // file does not exist yet
+  }
+  return chatActivity;
+}
+
+function scheduleChatActivitySave() {
+  if (chatActivitySaveTimer) return;
+  chatActivitySaveTimer = setTimeout(async () => {
+    chatActivitySaveTimer = null;
+    try {
+      const cutoff = Date.now() - 35 * 24 * 3600 * 1000;
+      for (const [p, ts] of Object.entries(chatActivity.lastChatByPhone)) {
+        if ((Number(ts) || 0) < cutoff) delete chatActivity.lastChatByPhone[p];
+      }
+      await fs.mkdir(DATA_DIR, { recursive: true }).catch(() => {});
+      await fs.writeFile(CHAT_ACTIVITY_FILE, JSON.stringify(chatActivity), 'utf8');
+    } catch {
+      // ignore disk errors
+    }
+  }, 2000);
+}
+
+function markHumanChat(phone, ts = Date.now()) {
+  const norm = normalizePhone(phone);
+  if (!norm) return;
+  if (!chatActivity.lastChatByPhone[norm] || ts > chatActivity.lastChatByPhone[norm]) {
+    chatActivity.lastChatByPhone[norm] = ts;
+    scheduleChatActivitySave();
+  }
+}
+
+function jidUserDigits(jid) {
+  return String(jid || '').split('@')[0].split(':')[0].replace(/[^\d]/g, '');
+}
+
+async function resolvePhoneFromMsg(msg) {
+  await loadChatActivity();
+  const key = msg?.key || {};
+  const remoteJid = String(key.remoteJid || '');
+  const isLid = remoteJid.endsWith('@lid');
+  const lidDigits = isLid ? jidUserDigits(remoteJid) : '';
+
+  const candidates = [
+    key.remoteJidAlt,
+    key.participantAlt,
+    key.senderPn,
+    !isLid ? remoteJid : '',
+  ];
+  for (const cand of candidates) {
+    const digits = jidUserDigits(cand);
+    const norm = normalizePhone(digits);
+    if (norm && !String(cand || '').endsWith('@lid')) {
+      if (lidDigits && chatActivity.lidToPhone[lidDigits] !== norm) {
+        chatActivity.lidToPhone[lidDigits] = norm;
+        scheduleChatActivitySave();
+      }
+      return { phone: norm, isRealPhone: true, replyJid: remoteJid };
+    }
+  }
+
+  // Fallback 1: cached LID mapping
+  if (lidDigits && chatActivity.lidToPhone[lidDigits]) {
+    return { phone: chatActivity.lidToPhone[lidDigits], isRealPhone: true, replyJid: remoteJid };
+  }
+
+  // Fallback 2: Baileys signalRepository lidMapping (v7)
+  if (isLid && state.sock?.signalRepository?.lidMapping?.getPNForLID) {
+    try {
+      const pnJid = await state.sock.signalRepository.lidMapping.getPNForLID(remoteJid);
+      const norm = normalizePhone(jidUserDigits(pnJid));
+      if (norm) {
+        chatActivity.lidToPhone[lidDigits] = norm;
+        scheduleChatActivitySave();
+        return { phone: norm, isRealPhone: true, replyJid: remoteJid };
+      }
+    } catch {
+      // ignore mapping errors
+    }
+  }
+
+  // Unresolved LID — keep replyJid for replying, do not pretend LID is a phone
+  return { phone: isLid ? `LID-${lidDigits}` : jidUserDigits(remoteJid), isRealPhone: false, replyJid: remoteJid };
+}
 
 function extractIncomingText(msg) {
   const m = msg?.message;
@@ -209,25 +315,37 @@ function isOrderMessage(msg, text) {
 
 async function handleIncomingMessage(msg) {
   try {
-    if (!msg?.key || msg.key.fromMe) return;
+    if (!msg?.key) return;
     const jid = String(msg.key.remoteJid || '');
     if (!jid || jid.endsWith('@g.us') || jid.endsWith('@newsletter') || jid === 'status@broadcast') {
       return;
     }
 
+    const msgId = String(msg.key.id || '');
+    const msgTsMs = (Number(msg.messageTimestamp) || 0) * 1000 || Date.now();
+    const resolved = await resolvePhoneFromMsg(msg);
+    const senderPhone = resolved.phone;
+
+    // Record human chat activity for BOTH customer messages AND manual owner replies
+    // (excluding our own bot sends tracked in botSentIds) so the abandoned cart
+    // scheduler NEVER interrupts an active conversation!
+    if (msg.key.fromMe) {
+      if (msgId && botSentIds.has(msgId)) return;
+      if (resolved.isRealPhone) markHumanChat(senderPhone, msgTsMs);
+      return;
+    }
+    if (resolved.isRealPhone) markHumanChat(senderPhone, msgTsMs);
+
     // Ignore old messages replayed on reconnect (older than 2 minutes)
-    const msgTsMs = (Number(msg.messageTimestamp) || 0) * 1000;
     if (msgTsMs > 0 && Date.now() - msgTsMs > 2 * 60 * 1000) return;
 
     const settings = await getSettingsCached();
     if (!settings.enabled || (!settings.autoReplyEnabled && !settings.ownerAlertsEnabled)) return;
 
-    const rawPhone = jid.split('@')[0].split(':')[0];
-    const senderPhone = normalizePhone(rawPhone) || rawPhone;
     const ownerPhone = normalizePhone(settings.ownerPhone || '');
 
     // Never auto-reply to the owner's own phone to prevent loops
-    if (ownerPhone && senderPhone === ownerPhone) return;
+    if (ownerPhone && resolved.isRealPhone && senderPhone === ownerPhone) return;
 
     const text = extractIncomingText(msg);
     const hasLocation = Boolean(msg?.message?.locationMessage || msg?.message?.liveLocationMessage);
@@ -238,9 +356,9 @@ async function handleIncomingMessage(msg) {
     const senderName = String(msg.pushName || '').trim() || 'عميل';
 
     if (looksLikeOrder) {
-      // Deduplicate order replies within 2 minutes per sender
+      // Deduplicate order replies within 30 minutes per sender so follow-up chats don't spam
       const prevOrderTs = lastOrderReplyByJid.get(jid) || 0;
-      if (now - prevOrderTs < 2 * 60 * 1000) return;
+      if (now - prevOrderTs < 30 * 60 * 1000) return;
       lastOrderReplyByJid.set(jid, now);
 
       if (settings.autoReplyEnabled && settings.autoReplyOrderEnabled) {
@@ -249,7 +367,11 @@ async function handleIncomingMessage(msg) {
           menuUrl: SITE_URL,
           restaurant: 'مطعم ميم',
         });
-        const res = await sendText({ to: senderPhone, message: replyText });
+        const res = await sendText({
+          to: resolved.isRealPhone ? senderPhone : '',
+          replyJid: resolved.replyJid,
+          message: replyText,
+        });
         await appendLog({
           kind: 'auto_reply_order',
           phone: senderPhone,
@@ -262,7 +384,8 @@ async function handleIncomingMessage(msg) {
 
       if (settings.ownerAlertsEnabled && settings.ownerAlertOrders && ownerPhone) {
         const snippet = (text || 'موقع جديد').slice(0, 600);
-        const alertMsg = `🔔 طلب جديد وصل على واتساب المطعم\n👤 ${senderName}\n📱 ${senderPhone}\n\n${snippet}`;
+        const phoneLine = resolved.isRealPhone ? senderPhone : 'غير ظاهر (خصوصية واتساب)';
+        const alertMsg = `🔔 طلب جديد وصل على واتساب المطعم\n👤 ${senderName}\n📱 ${phoneLine}\n\n${snippet}`;
         const alertRes = await sendText({ to: ownerPhone, message: alertMsg });
         await appendLog({
           kind: 'owner_alert',
@@ -288,7 +411,11 @@ async function handleIncomingMessage(msg) {
         menuUrl: SITE_URL,
         restaurant: 'مطعم ميم',
       });
-      const res = await sendText({ to: senderPhone, message: replyText });
+      const res = await sendText({
+        to: resolved.isRealPhone ? senderPhone : '',
+        replyJid: resolved.replyJid,
+        message: replyText,
+      });
       await appendLog({
         kind: 'auto_reply_general',
         phone: senderPhone,
@@ -410,27 +537,53 @@ const CART_MAX_AGE_MS = 14 * 24 * 3600 * 1000;
 function pickCandidates(carts, settings, log) {
   if (!settings.enabled || !settings.recoveryEnabled) return [];
   const delayMs = Math.max(0, Number(settings.recoveryDelayMinutes) || 0) * 60 * 1000;
-  const cooldownMs = Math.max(1, Number(settings.recoveryCooldownHours) || 24) * 3600 * 1000;
+  // Re-reminder cooldown: minimum 1 full week (168 hours) unless changed in settings
+  const cooldownMs = Math.max(24, Number(settings.recoveryCooldownHours) || 168) * 3600 * 1000;
   const now = Date.now();
-  const contactedCartIds = new Set(
-    log.filter((e) => e.cartId && e.status !== 'failed').map((e) => String(e.cartId))
-  );
-  const lastByPhone = new Map();
+
+  // Count successful recovery reminders per cartId (max 2: initial + 1 re-reminder after 1 week)
+  const remindersByCart = new Map(); // cartId -> { count, lastTs }
+  const lastByPhone = new Map(); // phone -> latest non-failed recovery/campaign ts
   for (const e of log) {
-    if (e.status === 'failed' || !e.phone) continue;
+    if (e.status === 'failed') continue;
     const ts = Number(e.ts) || 0;
-    if (!lastByPhone.has(e.phone) || ts > lastByPhone.get(e.phone)) lastByPhone.set(e.phone, ts);
+    if (e.kind === 'recovery' && e.cartId) {
+      const id = String(e.cartId);
+      const prev = remindersByCart.get(id) || { count: 0, lastTs: 0 };
+      remindersByCart.set(id, { count: prev.count + 1, lastTs: Math.max(prev.lastTs, ts) });
+    }
+    const norm = normalizePhone(e.phone);
+    if (norm && e.kind === 'recovery') {
+      if (!lastByPhone.has(norm) || ts > lastByPhone.get(norm)) lastByPhone.set(norm, ts);
+    }
   }
 
   return carts
     .filter((cart) => normalizePhone(cart.customerPhone))
     .filter((cart) => now - (Number(cart.timestamp) || 0) >= delayMs)
     .filter((cart) => now - (Number(cart.timestamp) || 0) <= CART_MAX_AGE_MS)
-    .filter((cart) => !contactedCartIds.has(String(cart.id)))
     .filter((cart) => {
       const phone = normalizePhone(cart.customerPhone);
-      const last = lastByPhone.get(phone);
-      return !last || now - last >= cooldownMs;
+      const cartTs = Number(cart.timestamp) || 0;
+      const lastChat = Number(chatActivity.lastChatByPhone[phone]) || 0;
+      const cartInfo = remindersByCart.get(String(cart.id)) || { count: 0, lastTs: 0 };
+
+      // 1) Never remind if there was ANY active chat with the customer after the cart was left
+      //    (or after the previous reminder).
+      const refTs = Math.max(cartTs, cartInfo.lastTs);
+      if (lastChat > 0 && lastChat >= refTs) return false;
+      if (lastChat > 0 && now - lastChat < cooldownMs) return false;
+
+      // 2) Allow initial reminder (count === 0), OR at most ONE re-reminder (count === 1)
+      //    ONLY after 1 full week (cooldownMs) has passed with no order and no chat!
+      if (cartInfo.count >= 2) return false;
+      if (cartInfo.count === 1 && now - cartInfo.lastTs < cooldownMs) return false;
+
+      // 3) Global per-phone cooldown (at least 1 week between recovery reminders)
+      const lastPhoneTs = lastByPhone.get(phone) || 0;
+      if (lastPhoneTs > 0 && now - lastPhoneTs < cooldownMs) return false;
+
+      return true;
     });
 }
 
@@ -591,9 +744,10 @@ async function sendText(payload) {
   return withSendLock(() => doSendText(payload));
 }
 
-async function doSendText({ to, message }) {
+async function doSendText({ to, replyJid, message }) {
+  const isDirectJid = Boolean(replyJid && String(replyJid).includes('@'));
   const phone = normalizePhone(to);
-  if (!phone) return { status: 400, body: { ok: false, error: 'invalid_phone' } };
+  if (!isDirectJid && !phone) return { status: 400, body: { ok: false, error: 'invalid_phone' } };
   if (!String(message || '').trim()) return { status: 400, body: { ok: false, error: 'empty_message' } };
 
   const sock = await waitForSocket(3000);
@@ -608,25 +762,34 @@ async function doSendText({ to, message }) {
     };
   }
 
-  const jid = `${phone}@s.whatsapp.net`;
+  const jid = isDirectJid ? String(replyJid) : `${phone}@s.whatsapp.net`;
   try {
-    // A number that is not on WhatsApp would fail silently, so check first.
-    const check = await sock.onWhatsApp(jid).catch(() => null);
-    if (Array.isArray(check) && check.length > 0 && check[0]?.exists === false) {
-      return { status: 404, body: { ok: false, error: 'not_on_whatsapp' } };
+    // Only check onWhatsApp for standard @s.whatsapp.net numbers (not @lid JIDs)
+    if (jid.endsWith('@s.whatsapp.net')) {
+      const check = await sock.onWhatsApp(jid).catch(() => null);
+      if (Array.isArray(check) && check.length > 0 && check[0]?.exists === false) {
+        return { status: 404, body: { ok: false, error: 'not_on_whatsapp' } };
+      }
     }
 
     const gap = SEND_GAP_MS - (Date.now() - state.lastSendAt);
     if (gap > 0) await sleep(gap);
 
     const sent = await sock.sendMessage(jid, { text: String(message) });
+    if (sent?.key?.id) {
+      botSentIds.add(String(sent.key.id));
+      if (botSentIds.size > 1000) {
+        const first = botSentIds.values().next().value;
+        botSentIds.delete(first);
+      }
+    }
     state.lastSendAt = Date.now();
     return {
       status: 200,
       body: {
         ok: true,
         id: sent?.key?.id || '',
-        phone,
+        phone: phone || jidUserDigits(jid),
         at: state.lastSendAt,
       },
     };
@@ -665,6 +828,7 @@ async function runReminders() {
     const records = await fetchSiteCollection('analytics_events', {
       stopBeforeMs: Date.now() - CART_MAX_AGE_MS,
     });
+    await loadChatActivity();
     const carts = buildAbandonedCarts(records);
     const candidates = pickCandidates(carts, settings, await readLog());
     info.candidates = candidates.length;
