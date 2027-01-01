@@ -327,14 +327,16 @@ async function handleIncomingMessage(msg) {
     const senderPhone = resolved.phone;
 
     // Record human chat activity for BOTH customer messages AND manual owner replies
-    // (excluding our own bot sends tracked in botSentIds) so the abandoned cart
-    // scheduler NEVER interrupts an active conversation!
+    // (including 'append' events emitted when the owner replies from the phone app!).
     if (msg.key.fromMe) {
       if (msgId && botSentIds.has(msgId)) return;
       if (resolved.isRealPhone) markHumanChat(senderPhone, msgTsMs);
       return;
     }
     if (resolved.isRealPhone) markHumanChat(senderPhone, msgTsMs);
+
+    // Only auto-reply on live 'notify' messages (never on history 'append' sync)
+    if (msg.__eventType && msg.__eventType !== 'notify') return;
 
     // Ignore old messages replayed on reconnect (older than 2 minutes)
     if (msgTsMs > 0 && Date.now() - msgTsMs > 2 * 60 * 1000) return;
@@ -484,7 +486,10 @@ function buildAbandonedCarts(records) {
         if (last && last.total === total && Math.abs(ts - last.ts) <= 5 * 60 * 1000) continue;
         lastOrderByPhone.set(phone, { ts, total });
         for (const [id, cart] of abandoned) {
-          if (normalizePhone(cart.customerPhone) === phone && cart.timestamp <= ts) {
+          if (
+            normalizePhone(cart.customerPhone) === phone &&
+            (Number(cart.timestamp) || 0) <= ts + 10 * 60 * 1000
+          ) {
             abandoned.delete(id);
           }
         }
@@ -624,8 +629,10 @@ async function startSocket({ fresh = false } = {}) {
     sock.ev.on('creds.update', saveCreds);
 
     sock.ev.on('messages.upsert', async (event) => {
-      if (event?.type !== 'notify' || !Array.isArray(event.messages)) return;
+      const evType = event?.type;
+      if ((evType !== 'notify' && evType !== 'append') || !Array.isArray(event.messages)) return;
       for (const msg of event.messages) {
+        if (msg && typeof msg === 'object') msg.__eventType = evType;
         // eslint-disable-next-line no-await-in-loop
         await handleIncomingMessage(msg);
       }
@@ -836,6 +843,11 @@ async function runReminders() {
     let sent = 0;
 
     for (const cart of candidates.slice(0, limit)) {
+      const cartPhone = normalizePhone(cart.customerPhone);
+      const latestChatTs = Number(chatActivity.lastChatByPhone[cartPhone]) || 0;
+      if (latestChatTs > 0 && latestChatTs >= (Number(cart.timestamp) || 0)) {
+        continue;
+      }
       const message = buildRecoveryMessage(cart, settings);
       const result = await sendText({ to: cart.customerPhone, message });
       const ok = result.status === 200;
